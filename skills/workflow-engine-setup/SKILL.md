@@ -9,9 +9,10 @@ description: >
   catalog and shown as what it can do now, later, or not. Downloads the
   engine's installer with the user's own GitHub sign-in and runs its two
   passes: the machine pass installs the engine, then, once a board exists for
-  one repository (shared lanes, the GitHub extension and a project plugin),
-  the board pass applies the answers and installs everything the lanes
-  declare and the board's services. The user writes secrets themselves,
+  one repository (shared lanes, the GitHub extension and a project plugin, or
+  an empty plugin for the user's own workflows), the board pass applies the
+  answers and installs everything the lanes declare and the board's
+  services. The user writes secrets themselves,
   and the board pass is run again until `wf doctor --onboarding` signs the
   board off green or every remaining need is named with its fix. Use when
   someone asks to install, set up, onboard, or copy a Workflow Engine board
@@ -67,13 +68,16 @@ read (step 3c).
   logout) carries its exact command: show it and let them, or the machine's
   owner, run it.
 - **Ask the user's decisions once, in the interview** (the next section),
-  before anything is installed and never one by one later: which agent CLI
+  before anything is installed and never one by one later (the exceptions
+  are step 3f's question, the offer in "A GitHub App for the board" and the
+  offer in "Optional: Design my dashboard"): which agent CLI
   (backend), models and effort the lanes run on, and turning on pollers or
   intake. Installing the board's services (the loop and a dashboard that is
   writable: it saves settings and answers checkpoints) comes with the board
   pass, so with the installer's one yes. Only the disk is asked when it comes
   up: any install over about 500 MB, or any install at all while the disk is
   more than 90% full. Say what each choice does and what it costs, then wait.
+  The one other question is step 3f's, about what the project's audit found.
 - **Read the engine that is running.** To read engine code, use the interpreter
   in the first line of `command -v wf` (`head -1 "$(command -v wf)"`). A machine
   can hold older engine copies (an install from before the versioned layout, a
@@ -82,7 +86,9 @@ read (step 3c).
   `gh auth token` into a LaunchAgent or a systemd env file) to satisfy a doctor
   row. If doctor requires a token and nothing on the board reads it (check the
   workflow that declares it and that workflow's hooks and prompts), stop and
-  report it as a defect with the workflow's name; do not work around it.
+  report it as a defect with the workflow's name; do not work around it. A
+  board's own `GH_TOKEN` is a least-privilege token the user makes, in the
+  board env file (step 5).
 - **Never touch another board.** If `wf` is already installed or the machine
   already has boards (`wf host --json` lists them), tell the user what you
   found and ask how to proceed before step 2. Never restart, reinstall or
@@ -167,6 +173,13 @@ time. Ask round 1, then round 2. Every question offers its choices with the
 recommended one first, and always takes free text instead; when a choice needs
 a value (a name, an address, a percent), the free text carries it.
 
+**With the user's own workflows** (answer 1), only questions 1, 4, 7 and 8
+apply, and of 4 only the week: the workflows they write name their own AI CLI.
+Questions 2, 3, 5 and 6 set up the shared lanes, so round 2 is questions 7 and
+8 alone. A tool that asks round 1 at once still shows 2 and 3: say in each
+that it is for the shared lanes only, and leave its answer out of the settings
+file.
+
 **Look first; this changes nothing.** Run it before round 1, so that no
 question asks what the machine already says:
 
@@ -186,22 +199,39 @@ other boards applies first: tell the user what you found and ask how to go on.
 
 ### Round 1: the board
 
-1. **Which repository does the board work on, and where do its lanes live?**
-   - *The repository this session runs in, tested with the command its own
-     files name, lanes in `~/wf-plugins`* (recommended, when the look found
-     one): show its `owner/name` and that command in the choice
-   - *Another repository of the user's*: its `owner/name`, cloned in step 3a
+1. **Which repository does the board work on, whose workflows does it run,
+   and where do its lanes live?**
+   - *Use the shared lanes, on the repository this session runs in*
+     (recommended, when the look found one): ready-made workflows that
+     develop, review and publish its changes, tested with the command its own
+     files name, in `~/wf-plugins`; show its `owner/name` and that command in
+     the choice
+   - *I'll write my own workflows, on the repository this session runs in*:
+     no shared lanes; an empty plugin of the user's, in `~/wf-plugins`, holds
+     the workflows they write once the board is set up (step 6)
+   - *Use the shared lanes, on another repository of the user's*: its
+     `owner/name`, cloned in step 3a
+   - *I'll write my own workflows, on another repository of the user's*: its
+     `owner/name`, cloned in step 3a
    - Free text: another repository with its test command; or another lanes
      folder, which must be a folder of the user's in a git repository they
-     own, never an application-data or cache directory.
-2. **Where does the board's work come from?**
-   - *Tasks made on the board* (recommended): no tracker is polled
+     own, never an application-data or cache directory. Either one says
+     whether it takes the shared lanes or the user's own workflows.
+2. **Where does the board's work come from, and whose pull requests does it
+   watch?** Several may be chosen. With no tracker chosen, the work is the
+   tasks made on the board, and no tracker is polled.
+   - *Watch the pull requests of the repositories it works in* (recommended):
+     show them, the board's repository and any other `owner/name` typed here.
+     The board reruns a failed check once, then starts a task to fix it, and
+     starts a task to answer each unresolved review comment, so each
+     repository listed spends agent runs. Not chosen, the board watches no
+     pull requests, and its Red CI fixer and Review comments checks stay off
    - *Labelled GitHub issues*: of the board's repository, and of any other
      `owner/name` typed
    - *Jira issues*: the site address, the account email and the project key,
      typed (the API token is a secret, written in step 5)
-   - *GitHub and Jira*
-   - Free text: the repositories or the Jira project, as above.
+   - Free text: the repositories or the Jira project, as above, or other
+     `owner/name` repositories whose pull requests it watches.
 3. **When does the board test merged work (the QA stage)?** Developing,
    reviewing and publishing always run; this is the check after merge.
    - *Later* (recommended): no test environment yet; finished work reads
@@ -246,10 +276,11 @@ other boards applies first: tell the user what you found and ask how to go on.
      names the command that turns it on, for the user to run
    - Free text.
 7. **Who else sees the board, and from where?** Several may be chosen.
-   - *Only me, from my own computer* (recommended): a tunnel or the desktop
-     app ("Reach the dashboard" at the end)
+   - *Only me, from my own computer* (recommended): an SSH tunnel or the
+     desktop app ("Reach the dashboard from your other devices", at the end)
    - *Read-only viewers too*: their names, typed
-   - *From my phone too*
+   - *From my phone and other devices too*: over the tailnet, each person
+     signing in with their Tailscale login (the same section)
    - Free text.
 8. **What else do you need the board to do?** Ask it open, last: the tools,
    trackers, platforms or kinds of work they need beyond the choices above.
@@ -312,7 +343,9 @@ which the reader named after it applies:
 |---|---|---|
 | 1, the repository | `REPO_DIR`, `BOARD`, `TEST_COMMAND`, `GITHUB_REPOS` | `plugin.test_gate_command` and `plugin.base_branch`: `wf plugin new`; `integrations.github.config.GITHUB_REPOS`: the board pass |
 | 1, the lanes folder | `PLUGINS_DIR` | none: where step 3 puts the lanes, the project plugin and the answers file |
+| 1, whose workflows | `LANES` | none: step 3c reads it. `shared` scaffolds the project plugin on the shared lanes (`wf plugin new`); `own` scaffolds a plugin with a starter workflow (`wf plugin init`) and writes only what a board without the shared lanes reads (below) |
 | 2, where work comes from | `TRACKERS`, `GITHUB_REPOS`, `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_PROJECT` | `integrations.github` (its poller and intake on or off) and `integrations.jira` (step 3d installs it): the board pass |
+| 2, pull requests watched | `PR_REPOS` | `settings.WF_PR_REPOS`, the repositories comma-separated (`owner/name`), which the shared lanes' pull-request pollers scan: the board pass. Empty writes nothing, so the board watches no pull requests |
 | 3, QA | `QA`, `QA_URL` | now and never: `settings.WF_QA_APPLICABLE` (the board pass) and `plugin.qa_applicable`, `plugin.qa_base_url_default` (`wf plugin new`); later: only `stages_deferred`, every optional stage the installed lanes declare (step 3e), since the deferral alone holds QA off and `wf stage undefer` hands the choice back to `WF_QA_APPLICABLE` |
 | 4, the AI CLI | `BACKEND` | `plugin.backend_default`: `wf plugin new` |
 | 4, the week | `THROTTLE` | `settings.WF_BUDGET_THROTTLE_PCT` (0 is off): the board pass |
@@ -322,8 +355,18 @@ which the reader named after it applies:
 | 6, start new items | `AUTO_START` | `settings.WF_INTAKE_AUTO_APPROVE`, only for a tracker whose installed extension vouches for its items (step 3e): the board pass |
 | 6, merging | `AUTO_MERGE` | `settings.WF_AUTO_MERGE`: off is written; on is a need naming `wf settings set WF_AUTO_MERGE '*' --yes`, which the user runs |
 | 7, viewers | `VIEWERS` | `viewers`: the board pass names `wf user add <name> --role viewer` for each, since it prints that person's key once |
-| 7, from a phone | none | no key: nothing in the installer serves the dashboard to a phone yet, so step 6 names it as a need |
+| 7, from my phone and other devices | none | no key: the installer does not set up the tailnet; after step 6, the tailnet path of "Reach the dashboard from your other devices" does |
 | 8, what else is needed | none | no key: it is shown as the needs list, and nothing is written |
+
+**With the user's own workflows** (`LANES=own`), the answers file holds only
+`settings.WF_BUDGET_THROTTLE_PCT` (answer 4's week) and `viewers` (answer 7).
+Every other answer above sets up the shared lanes, and the workflows the user
+writes decide it for themselves: each step's AI CLI and model (`backend:`,
+`model:`; an effort level goes in its `backend_args`), the test command, any
+QA stage, `autopilot:`, and whether anything merges. No tracker is installed
+and no pull request is watched, since each needs a workflow to take its items:
+the work is the tasks made on the board, and a tracker's extension can be
+installed later, naming the workflow its items land in.
 
 **After the interview** the run asks only about what it finds: the
 installer's one yes (step 2), boards already on this machine (the rules), a
@@ -366,6 +409,10 @@ BOARD=myproject
 # answers file live: a folder of the user's, never an application-data or
 # cache directory
 PLUGINS_DIR="$HOME/wf-plugins"
+# Question 1: shared (the shared lanes) or own (workflows the user writes, in
+# an empty plugin of theirs). With own, every answer below but THROTTLE and
+# VIEWERS stays empty: the interview says why
+LANES=
 # The board's dashboard port on this machine: the first free one from 8787
 PORT=8787
 # The interview's answers. Step 3c stops while one it needs is empty. A value
@@ -377,6 +424,9 @@ TEST_COMMAND=""
 # Questions 1 and 2: owner/name of each repository the board works in, the
 # board's own first, comma-separated
 GITHUB_REPOS=
+# Question 2: owner/name of each repository whose pull requests the board
+# watches, comma-separated; empty when it watches none
+PR_REPOS=
 # Question 2: none, github, jira, or github,jira
 TRACKERS=
 # Question 2, with jira only: the site address, the account email, the
@@ -625,6 +675,11 @@ option exits 2 naming `--channel`: run the block again without
 
 ## Step 3. Create the board
 
+With the user's own workflows (`LANES=own`), steps 3b and 3e and the shared
+lanes' parts of 3c do not apply: nothing is cloned, step 3c's block writes the
+answers file without them and scaffolds a plugin with a starter workflow with `wf plugin init`
+instead of `wf plugin new`, and step 3d installs that plugin alone.
+
 ### 3a. The repository
 
 The repository is the interview's answer 1. Clone it if it is not on the
@@ -647,6 +702,8 @@ files (its README, CLAUDE.md or AGENTS.md, its CI config, `package.json`
 set `TEST_COMMAND=` to it, in double quotes (`TEST_COMMAND="npm test"`). If
 none of them names one, leave it empty: the
 lanes' test gate then refuses every landing, and step 6 names it as a need.
+With the user's own workflows, leave it empty either way: a test is a step of
+the workflows they write.
 
 Read the repository's default branch; step 3c writes it into the answers too
 (the lanes assume `main` otherwise, and doctor refuses the mismatch):
@@ -663,6 +720,8 @@ The board pushes branches to `origin` with this user's git credentials (the
 repository the user cannot push to, use their fork.
 
 ### 3b. The shared lanes (wf-toolkit)
+
+With the user's own workflows (`LANES=own`), skip this step.
 
 ```bash
 . ~/.wf-setup-myproject.env
@@ -686,7 +745,9 @@ answers in the settings file and the repository's default branch, as the table
 under the interview maps them. Two commands read it, each only its own part:
 `wf plugin new --answers` its `plugin` section (the toolkit's config keys: each
 required key of the toolkit's `config.schema.yaml` needs a one-line value, as
-a two-line value breaks assembly), and the board pass the rest (step 4). The
+a two-line value breaks assembly), and the board pass the rest (step 4). With
+the user's own workflows, the file has no `plugin` section and the block
+scaffolds a plugin with a starter workflow with `wf plugin init`, which reads none. The
 plugin values that are not answers are generic starters. It never holds a
 secret: step 5 writes those. With a profile from another machine (the profile
 section after this step), its `toolkit.config.yaml` is the `plugin` section:
@@ -695,32 +756,41 @@ other sections for the board pass.
 
 ```bash
 set -a; . ~/.wf-setup-myproject.env; set +a   # the answers reach Python as its environment
+mkdir -p "$PLUGINS_DIR"   # step 3b made it, unless the user's own workflows skipped that step
 BASE=$(git -C "$REPO_DIR" symbolic-ref --short refs/remotes/origin/HEAD | sed 's#^origin/##')
 python3 - "$PLUGINS_DIR/$BOARD.answers.json" "$BASE" ~/.wf-setup-myproject.env <<'PY' &&
 import json, os, shlex, sys
 path, base = sys.argv[1], sys.argv[2].strip()
 v = {k: os.environ.get(k, "").strip() for k in (
-    "BOARD", "TEST_COMMAND", "GITHUB_REPOS", "TRACKERS", "JIRA_SITE", "JIRA_EMAIL", "JIRA_PROJECT",
-    "QA", "QA_URL", "VIEWERS", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
+    "BOARD", "LANES", "TEST_COMMAND", "GITHUB_REPOS", "PR_REPOS", "TRACKERS", "JIRA_SITE", "JIRA_EMAIL",
+    "JIRA_PROJECT", "QA", "QA_URL", "VIEWERS", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
     "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE")}
 lines = open(sys.argv[3]).read().splitlines()  # sourced, `KEY=a b` runs `b` and leaves KEY empty
 if lost := [k for k in v if any(line.startswith(f"{k}=") and len(shlex.split(line, comments=True)) > 1
                                 for line in lines)]:
     sys.exit(f"{', '.join(lost)} in ~/.wf-setup-myproject.env has a space outside quotes, so the shell dropped it:"
              " put the value in double quotes, run this block again")
+if v["LANES"] not in ("shared", "own"):
+    sys.exit("LANES in ~/.wf-setup-myproject.env is not one of the values its comment lists")
+own = v["LANES"] == "own"  # the user's own workflows: only the week and the viewers have a reader
+if own and (unread := [k for k in v if v[k] and k not in ("BOARD", "LANES", "THROTTLE", "VIEWERS")]):
+    sys.exit(f"{', '.join(unread)} in ~/.wf-setup-myproject.env answer the shared lanes, which the user's own"
+             " workflows do not run: empty them, run this block again")
 trackers = {t for t in v["TRACKERS"].split(",") if t} - {"none"}
-need = ["GITHUB_REPOS", "TRACKERS", "QA", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
-        "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"]
+pr_repos = [r.strip() for r in v["PR_REPOS"].split(",") if r.strip()]  # empty: no pull request is watched
+need = ["THROTTLE"] if own else ["GITHUB_REPOS", "TRACKERS", "QA", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
+                                 "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"]
 need += ["JIRA_SITE", "JIRA_EMAIL", "JIRA_PROJECT"] if "jira" in trackers else []
 need += ["QA_URL"] if v["QA"] == "now" else []
 if empty := [k for k in need if not v[k]]:
     sys.exit(f"{', '.join(empty)} empty in ~/.wf-setup-myproject.env: set the interview's answer, run this block again")
-wrong = [k for k, ok in (("QA", v["QA"] in ("now", "later", "never")),
-                         ("TRACKERS", trackers <= {"github", "jira"}),
-                         ("THROTTLE", v["THROTTLE"].isdigit() and int(v["THROTTLE"]) <= 100),
-                         *((k, v[k] in ("yes", "no")) for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE")))
-         if not ok]
-if wrong:
+checks = [("THROTTLE", v["THROTTLE"].isdigit() and int(v["THROTTLE"]) <= 100)]
+if not own:
+    checks += [("QA", v["QA"] in ("now", "later", "never")),
+               ("TRACKERS", trackers <= {"github", "jira"}),
+               ("PR_REPOS", all(len(r.split("/")) == 2 and all(r.split("/")) and " " not in r for r in pr_repos)),
+               *((k, v[k] in ("yes", "no")) for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"))]
+if wrong := [k for k, ok in checks if not ok]:
     sys.exit(f"{', '.join(wrong)} in ~/.wf-setup-myproject.env is not one of the values its comment lists")
 yes = {k: v[k] == "yes" for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_MERGE")}
 plugin = {
@@ -741,8 +811,10 @@ plugin = {
 }
 if v["QA"] != "later":  # later: the deferral alone holds QA off (step 3e); undeferring hands it back
     plugin["qa_applicable"] = "true" if v["QA"] == "now" else "false"
+# Every required model key: one left blank stops the first install at assembly.
 for k in ("model_default", "model_design", "model_minor_develop_reproduce", "model_minor_develop_fix",
-          "model_minor_develop_review", "model_minor_develop_refix", "model_feature", "model_publish"):
+          "model_minor_develop_review", "model_minor_develop_refix", "model_feature", "model_feature_fix",
+          "model_publish"):
     plugin[k] = v["MODEL"]
 for key, value in (("test_gate_command", v["TEST_COMMAND"]), ("base_branch", base),
                    ("qa_base_url_default", v["QA_URL"] if v["QA"] == "now" else "")):
@@ -770,13 +842,33 @@ answers = {
 }
 if v["QA"] != "later":
     answers["settings"]["WF_QA_APPLICABLE"] = v["QA"] == "now"
+if pr_repos:  # empty writes nothing: the board watches no pull requests
+    answers["settings"]["WF_PR_REPOS"] = ",".join(pr_repos)
+if own:  # no plugin section, extension or lanes setting: nothing on a board without the shared lanes reads them
+    answers = {"schema": answers["schema"], "settings": {"WF_BUDGET_THROTTLE_PCT": int(v["THROTTLE"])}}
 if v["VIEWERS"]:
     answers["viewers"] = v["VIEWERS"].split()
 json.dump(answers, open(path, "w"), indent=2)   # JSON is YAML: both readers take it
 print("wrote", path)
+if own:
+    sys.exit()  # no shared lanes to seed
+# The reference lanes to seed, less any that requires a tracker this board has no extension for
+# (meeting-tickets files in Jira): its first install would refuse it. GitHub is on every board.
+import glob, re
+lanes = []
+for f in sorted(glob.glob(os.path.join(os.path.dirname(path), "wf-toolkit", "reference", "workflows", "*.yaml"))):
+    needs = set(re.findall(r"\{action: (jira|github)\.\w+, required: true\}", open(f).read()))
+    if needs <= trackers | {"github"}:
+        lanes.append(os.path.basename(f)[:-len(".yaml")])
+open(path[:-len(".answers.json")] + ".lanes", "w").write(",".join(lanes))
 PY
 cd "$PLUGINS_DIR" &&
-wf plugin new "$BOARD" --plugins-dir "$PLUGINS_DIR" --answers "$PLUGINS_DIR/$BOARD.answers.json" &&
+if [ "$LANES" = own ]; then   # an empty plugin, never scaffolded over one already there
+  if [ -e "$PLUGINS_DIR/$BOARD" ]; then echo "$PLUGINS_DIR/$BOARD is already there: kept as it is"; false
+  else wf plugin init "$BOARD" --output "$PLUGINS_DIR"; fi
+else
+  wf plugin new "$BOARD" --plugins-dir "$PLUGINS_DIR" --families "$(cat "$PLUGINS_DIR/$BOARD.lanes")" --answers "$PLUGINS_DIR/$BOARD.answers.json"
+fi &&
 git -C "$PLUGINS_DIR/$BOARD" init -q -b main && git -C "$PLUGINS_DIR/$BOARD" add -A \
   && git -C "$PLUGINS_DIR/$BOARD" commit -qm "Scaffold $BOARD" &&
 wf assemble "$PLUGINS_DIR/$BOARD" --plugins-dir "$PLUGINS_DIR"
@@ -786,17 +878,21 @@ Each command runs only if the one before it succeeded, so a refused answers
 file scaffolds nothing, even when one from an earlier attempt is still there.
 When it stops on an empty or a wrong value, the interview's answer is missing
 from the settings file: set it there, never a pick of yours, and run the block
-again.
+again. A plugin already at `$PLUGINS_DIR/$BOARD` stops it too: `wf plugin new`
+refuses one, and with the user's own workflows the block keeps it as it is.
 
-If `wf assemble` names a missing key, read that key's description in
-`$PLUGINS_DIR/wf-toolkit/config.schema.yaml`, add a one-line value to
-`$PLUGINS_DIR/$BOARD/toolkit.config.yaml`, commit, and assemble again.
+With the shared lanes, if `wf assemble` names a missing key, read that key's
+description in `$PLUGINS_DIR/wf-toolkit/config.schema.yaml`, add a one-line
+value to `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`, commit, and assemble again.
 
 The project plugin is now a git repository at `$PLUGINS_DIR/$BOARD`. It is the
 user's: tell them where it is, and offer to add a remote of theirs and push it.
-Pushing is their call.
+Pushing is their call. With the user's own workflows it holds no workflow yet:
+they write them once the board is set up, and step 6 names that as the board's
+next need.
 
-**Install trees in task worktrees.** Tasks run in git worktrees, which carry no
+**Install trees in task worktrees** (the shared lanes only: with the user's own
+workflows, skip to the Verify line). Tasks run in git worktrees, which carry no
 untracked files, so a test command that needs installed dependencies fails
 there for a reason unrelated to the work. Before step 3d:
 
@@ -822,16 +918,33 @@ there for a reason unrelated to the work. Before step 3d:
    parser. Treat any `removed (no longer shipped)` line in an install's output
    as a stop: it means a workflow did not assemble.
 
+**The AWS toolkit** (the shared lanes only: with the user's own workflows,
+skip to the Verify line). Whether the repository uses AWS is found, not asked:
+there is no new interview question. Look in `REPO_DIR` for `cdk.json`;
+CloudFormation or SAM templates (`AWSTemplateFormatVersion`, or `AWS::`
+resource types); `provider "aws"` in Terraform; `boto3`, `@aws-sdk/*` or
+`aws-sdk` in the dependencies; and AWS deploy files such as `buildspec.yml`,
+`appspec.yml`, `serverless.yml` or ECS task definitions. When any is there, set
+`aws_toolkit: per-task` in `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`, tell the
+user which files decided it, commit, and run `wf assemble` again. On a Claude
+Code board step 4a then installs the `aws-core` plugin, which brings the
+server; on a Codex or Gemini board step 4a names `aws-mcp` as a remaining need
+with the `mcp add` line to run. The AWS login check in step 5 follows. If the
+user says all of the repository's work is AWS, `every-task` may be used
+instead. When nothing is found, leave the key alone: it defaults to `none`.
+
 **Verify**: `Assembly OK … workflows validate.`
 
-### 3d. The board and its three plugins
+### 3d. The board and its plugins
 
 ```bash
 . ~/.wf-setup-myproject.env
 cd "$HOME"
 wf init --repo "$REPO_DIR"
-wf plugin install "$PLUGINS_DIR/wf-toolkit" --repo "$REPO_DIR"
-wf plugin install 'github@^1' --repo "$REPO_DIR"     # the lanes call its actions; the consumer refuses to install without it
+if [ "$LANES" = shared ]; then   # the user's own workflows need neither
+  wf plugin install "$PLUGINS_DIR/wf-toolkit" --repo "$REPO_DIR"
+  wf plugin install 'github@^1' --repo "$REPO_DIR"     # the lanes call its actions; the consumer refuses to install without it
+fi
 case ",$TRACKERS," in *,jira,*) wf plugin install 'jira@^1' --repo "$REPO_DIR";; esac   # when answer 2 named Jira
 wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"
 wf plugin status --repo "$REPO_DIR" | tail -3
@@ -851,14 +964,18 @@ git -C "$REPO_DIR" status --porcelain
 python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["repo_name"])' "$REPO_DIR/.workflow/workspace.json"
 ```
 
-**Verify**: `All plugins current.`, every workflow `OK`, `git status --porcelain`
-prints nothing, and the last line prints `$BOARD`. (If `.claude/` was already
-tracked and the install changed a
-file in it, tell the user which files changed and let them read the diff in
+**Verify**: `All plugins current.`, every workflow `OK` (with the user's own
+workflows, `No .yaml workflows` and exit 2 until they write one),
+`git status --porcelain` prints nothing, and the last line prints `$BOARD`.
+(If `.claude/` was already tracked and the install changed a file in it, tell
+the user which files changed and let them read the diff in
 their own terminal: it can hold tokens, so it is never printed here. Never
 commit or stash it for them.)
 
 ### 3e. What only the installed lanes can name
+
+With the user's own workflows (`LANES=own`), skip this step: both answers it
+completes belong to the shared lanes.
 
 Two answers name things the board learns only from the lanes it now has, so
 they go into the same answers file now, read with the running engine's own
@@ -912,6 +1029,275 @@ PY
 **Verify**: it prints what it deferred and how each tracker's new items
 start, and exits 0.
 
+### 3f. Audit the project's harness
+
+A project that already has code tells you most of what it needs to run work
+end to end: tools, services, secrets, network, devices, accounts, AI tooling
+and hooks (its harness). This step finds them on one list before the first
+task runs, has the user pick what to set up now, later or not at all, and sets
+up the "now" pieces until each one's proof passes. It writes only board files
+and the list in your home folder: nothing in the project's repository changes,
+and nothing is committed.
+
+**Only for a repository that already has code.** A fresh, empty repository
+skips this step and goes on to step 4. This prints the first tracked files
+that are not a README, a licence or git's own files; when it prints nothing,
+the repository has no code yet:
+
+```bash
+. ~/.wf-setup-myproject.env
+git -C "$REPO_DIR" ls-files | grep -viE '^(readme|licen[cs]e|copying|changelog)([.][a-z]+)?$|^[.]git(ignore|attributes|modules)$' | head -3
+```
+
+**1. Fan out: one sub-agent per area.** Run the six areas below, each as its
+own sub-agent with the brief under the table and its area. Run them in
+parallel where your agent has a sub-agent tool, and one after another in this
+session where it does not: the list comes out the same, only slower.
+
+| Area | Where it looks | Kinds it returns |
+|---|---|---|
+| 1. AI tooling and the machine | the repository's MCP configs (`.mcp.json` and the like, key names only), its `.claude/`, `.agents/`, `.codex/` and `.gemini/` folders, the AI CLI the lanes run, on `PATH`, the README, and the files that show AWS use (the AWS paragraph under this table) | `mcp`, `skill`, `plugin`, `tool` |
+| 2. Build, test and runtimes | lockfiles, `.nvmrc`, `.python-version`, `.tool-versions`, `Makefile`, package scripts, CI files, `.pre-commit-config.yaml`, husky, the lint and test commands | `tool`, `hook` |
+| 3. Data and services | compose files, migrations, test config, dev-server scripts, a test-database pool | `service` |
+| 4. Secrets and accounts | env templates such as `.env.example` (key names only), the secret names CI files read, code that reads env vars, the trackers, design tool and inboxes the docs name | `secret`, `account` |
+| 5. Network and devices | the README and docs, CI files and base URLs: VPN, tunnels, private and staging hosts; `ios/`, `android/`, app and test config: phones, simulators, device hosts | `network`, `device` |
+| 6. The lanes | the board's installed lanes: `$REPO_DIR/.workflow/workflows/*.yaml` (`requires.tools`, `env`, `mcp`, `skills`, `plugins`), the step prompts in `$REPO_DIR/.workflow/prompts/`, the project plugin's config keys and the connections (`wf integration list -w "$REPO_DIR/.workflow"`) | any kind |
+
+The lanes area is the authority on what the board needs: it alone sets
+`lane_required: true` and fills `needed_by` with the names of the workflows
+that need a piece, among them a piece a step prompt names that no `requires`
+declares.
+
+Area 1 also lists the AWS toolkit when the repository shows AWS use, by the same
+signals as step 3c's AWS paragraph: `cdk.json`; `AWSTemplateFormatVersion` or
+`AWS::` in templates; `provider "aws"` in Terraform; `boto3`, `@aws-sdk/` or
+`aws-sdk` in the dependencies; an AWS deploy file (`buildspec.yml`,
+`appspec.yml`, `serverless.yml`, an ECS task definition). The item is the
+`aws-core` plugin (`plugin:aws-core`) on a Claude Code board and the `aws-mcp`
+server (`mcp:aws-mcp`) on a Codex or Gemini board, with the files that decided
+it as evidence. Only area 1 lists it, and its brief carries the rule (the
+AWS bullet), because a sub-agent sees nothing but the brief. On a board with the
+lanes' shared toolkit its setup is step 3c's `aws_toolkit: per-task` and `wf assemble`
+(step 4a then installs the plugin or names `aws-mcp`), never the plugin install alone,
+which leaves the lanes' AWS rules off; only on a board with the user's own workflows
+is it the plain install.
+
+The brief each sub-agent gets, with its area and the two paths filled in and
+the key-name lister pasted in where the brief says (the next paragraph):
+
+```text
+Audit one area of an existing project for the harness it needs to run AI work
+end to end. Area: <the area, and where it looks>. Repository: <REPO_DIR>.
+Board: <REPO_DIR>/.workflow (installed lanes in workflows/, step prompts in prompts/).
+- Look only where your area says. Read files and run read-only checks
+  (command -v, a version flag, a listing). Install, start, change and commit nothing.
+- Secrets are names only. Never read, print or store a secret's value. Never
+  open an env file, a credentials or key file, a keychain or a login store. For
+  a file that can hold one (an env template, an MCP config), list its key names
+  with the key-name lister below, never its lines and never a filter of your own
+  (sed, grep, awk). When the lister refuses a file, read it no other way, and
+  make up no item and no name for it: list the file in not_read instead (next
+  bullet). The user is asked what such a file holds.
+  <the key-name lister: the Python block under the skill's Rules, pasted in whole>
+- Return only a JSON object, {"items": [<item>, ...], "not_read": ["<file>:
+  <why it was not read>"]}, not_read empty when the lister refused nothing.
+  An item is:
+  {"id": "<kind>:<slug>", "kind": "<kind>", "name": "<name>",
+   "status": "present" | "missing" | "unknown",
+   "evidence": ["<file or command>: <what it shows>"],
+   "needed_by": [], "lane_required": false,
+   "setup": {"who": "ai" | "user" | "admin", "steps": "<what sets it up>",
+             "user_steps": [], "admin_steps": []},
+   "proof": {"command": "<the command that proves it>", "last": null}}
+  kind is one of mcp, skill, plugin, tool, secret, service, network, device,
+  account, hook. A plugin is an AI CLI's plugin, never the board's own lanes.
+  A secret's name is its env-var name. A slug is the name in lower case,
+  letters, digits and - only.
+- AWS (area 1 only; it overrides "look only where your area says" for these
+  files). Open `cdk.json`, Terraform files, CloudFormation or SAM templates,
+  `serverless.yml`, `buildspec.yml`, `appspec.yml`, ECS task definitions and the
+  dependency files. If one shows `cdk.json`, `AWSTemplateFormatVersion` or `AWS::`,
+  `provider "aws"`, `boto3`, `@aws-sdk/` or `aws-sdk`, or an AWS deploy file, return
+  one item, `plugin:aws-core` on a Claude Code board or `mcp:aws-mcp` on a Codex or
+  Gemini board, with those files as evidence. Its setup.steps: on a board with the
+  lanes' shared toolkit, set `aws_toolkit: per-task` in toolkit.config.yaml and run
+  `wf assemble` (step 4a installs the plugin or names `aws-mcp`); on a board with the
+  user's own workflows, the plain install. Never the plugin install alone on the
+  first.
+- Every item names its evidence: the file that shows the project or its lanes
+  need the piece, and the check you ran. Something nothing needs is not an
+  item, even when it is missing. Mark it missing only when a check you ran
+  says so. A need no file backs, or a state
+  you could not check, is unknown, never missing.
+- Leave needed_by empty and lane_required false, unless your area is the lanes:
+  then needed_by names each workflow that needs the piece, and lane_required is
+  true.
+```
+
+A sub-agent starts with a fresh context and never sees the Rules, so the brief
+carries the lister itself: paste the whole Python block under the Rules into
+the brief where it says so, unchanged. A brief without it sends each
+sub-agent to write a filter of its own, and a filter that does not match
+prints the line, a secret included.
+
+**Secrets are names only.** You and the sub-agents never read, print or
+store a secret's value, never read a credentials or secret file, and never
+take one in the chat: a `secret` item carries its env-var name, and the user
+writes the value with step 5's command.
+
+Two items as they sit in a sub-agent's `items`:
+
+```json
+[
+  {"id": "tool:node", "kind": "tool", "name": "node", "status": "missing",
+   "evidence": [".nvmrc: 22", "command -v node: not found"], "needed_by": [], "lane_required": false,
+   "setup": {"who": "ai", "steps": "install Node 22 for this user", "user_steps": [], "admin_steps": []},
+   "proof": {"command": "command -v node && node --version", "last": null}},
+  {"id": "secret:example-api-key", "kind": "secret", "name": "EXAMPLE_API_KEY", "status": "unknown",
+   "evidence": [".env.example: EXAMPLE_API_KEY"], "needed_by": [], "lane_required": false,
+   "setup": {"who": "user", "steps": "", "user_steps": ["write EXAMPLE_API_KEY with step 5's secret command"], "admin_steps": []},
+   "proof": {"command": "the key-name lister lists EXAMPLE_API_KEY in the board env file", "last": null}}
+]
+```
+
+**2. Merge into one list and record it.** Join the six answers' `items` into
+one `{"schema": "wf.harness-audit/1", "items": [...]}` file,
+`~/wf-harness-audit-myproject.json`:
+
+- A file in an answer's `not_read` is no item: the record's `secret` name is
+  an env-var name, and nobody has read the names in that file. Join the six
+  lists, a file once, and keep it for part 3, which asks the user what it
+  holds. A file the board's list already has names for (items whose evidence
+  reads "<file>: named by the user") is not asked about again: keep those
+  items as the list has them, since a re-audit cannot read the file either.
+- One item per `id`: join the evidence and `needed_by` of every area that
+  found it, without repeats. `lane_required` is true when the lanes area says
+  so. A status a check backs beats `unknown`; when two checks disagree, keep
+  `missing`.
+- A piece the board's list already has keeps the `id` it has there (read the
+  list with `wf harness audit --show --json -w "$REPO_DIR/.workflow"`), so
+  its pick carries over: a re-audit's sub-agents may spell its slug or name
+  another way. A new piece's slug is its name in lower case, every other
+  character a `-`.
+- One piece, one item: the same tool, server or name found under two slugs is
+  one item, named the way the lanes name it, else the way its command is
+  spelled. A piece two areas file under different kinds is one item, under
+  the kind the areas table gives it (a VPN is `network`). The record refuses
+  two MCP server, skill or plugin items naming one piece.
+- `needed_by` names only workflows this board has (`ls
+  "$REPO_DIR/.workflow/workflows"`), and is empty when no lane needs the piece.
+- Drop an item whose evidence shows nothing that needs it. Give each item
+  the proof part 4's table names for its kind. Leave `choice` out.
+
+```bash
+. ~/.wf-setup-myproject.env
+wf harness audit --record ~/wf-harness-audit-myproject.json --json -w "$REPO_DIR/.workflow"; echo "exit=$?"
+```
+
+Exit 1 names every problem and writes nothing: correct the list and record it
+again. An item recorded with no `choice` keeps the pick the board already has
+for it, so running this step again never loses a pick.
+
+**3. Show one table, then one question.** Read the stored list back:
+
+```bash
+. ~/.wf-setup-myproject.env
+wf harness audit --show --json -w "$REPO_DIR/.workflow"
+```
+
+Show the user one table of it, a row per piece: kind, piece, status (present,
+missing, can't tell) and needed by. Under it, one line for each file kept from
+part 2's `not_read`: "Not read: `<file>` (<why>); the names in it are not
+audited yet". Then put one question with the structured question tool, as the
+interview's **How to ask** says. It covers the pieces that are missing or
+can't tell; a present piece needs nothing. Leave out every piece the stored
+list already has picked `not_needed`: someone said so, and a re-audit never
+brings it up again (its row reads "not needed"). With nothing left and no
+file not read, there is no question: go on to step 4. This is the run's one
+question about what the audit found, and it brings up nothing the interview
+decided.
+
+A file that was not read is asked about inside this question, never read
+another way (the Rules): its text names each such file and asks which variable
+names it holds, names only and never a value, in the answer's free text. Each
+name the user gives becomes a `secret` item (status `unknown`, evidence
+"<file>: named by the user", the proof of any secret), added to the list
+before the picks are written, so it takes the answer's pick like any other
+piece: `later` under the first and third choices, one more piece of its group
+under the second. A file the user gives no names for stays a "Not read" line,
+and the outcome you report at step 6 says its names were not audited, so a
+task held later for a missing name is no surprise.
+
+- **Set up everything the lanes need now (recommended)**: each piece the lanes
+  need (`lane_required`) is picked `now`, every other piece `later`.
+- **Pick piece by piece**: one group (kind) at a time, at most four pieces at
+  a time, each piece offering set up now, later or not needed (now first for a
+  piece the lanes need, later first for the rest).
+- **Later**: every piece is picked `later`. It stays on Settings > Harness and
+  in `wf doctor`, and a missing MCP server, skill or plugin the lanes need
+  holds the tasks that need it, with its fix.
+
+Write each pick into its item as `"choice": {"pick": "now"}` (or `later`,
+`not_needed`; the engine stamps who and when) and record the list again with
+step 2's command, before setting anything up. A missing MCP server, skill or
+plugin the lanes need, picked now or later, then goes into
+`WF_HARNESS_REQUIRE`, so `wf harness check` can prove it and tasks that need
+it hold with its fix instead of failing mid-step. One a workflow's `requires`
+already declares is listed under `skipped` with its reason: the Harness
+already holds on it.
+
+**4. Set up the "now" pieces, in dependency order**: tools, then network,
+then services and devices, then accounts and secrets, then AI tooling (MCP
+servers, skills, plugins), and hooks last, since a hook's proof runs the
+project's own commands. For each piece:
+
+1. Say what you will do.
+2. Do the part you can do as this user: a per-user install or setting the
+   pick covers. Install no system package and make no admin change: an admin
+   step is the user's, named with its exact command as step 5 does, and needs
+   the installer's one consent (the rules). A tool, MCP server, skill or
+   plugin a workflow's `requires` declares is the board pass's: step 4
+   installs it, so leave it to step 4.
+3. Hand the user only the part that is theirs, as one command: a secret with
+   step 5's secret command (`wf_secret NAME FILE`; FILE is the one doctor
+   names for a name a workflow declares, else the board env file step 5
+   makes, which the loop loads for every AI step), a sign-in with its own
+   login command, an admin step.
+4. Run its proof and write it into the item: `"proof": {"command": "...",
+   "last": {"at": "<UTC time>", "ok": true, "output": "<its first lines>"}}`.
+   A piece is recorded `present` only when its proof passed, never because a
+   command ran. A failed proof stays `missing`, with the failure in
+   `proof.last.output` and `"ok": false`, and the walk moves on to the next
+   piece.
+
+| Kind | Proof |
+|---|---|
+| `mcp`, `skill`, `plugin` | the engine's own: `wf harness check --json -w "$REPO_DIR/.workflow"` reads the piece `ready`; for one no lane needs (it is not in the Harness), the AI CLI's own listing of its MCP servers, skills or plugins |
+| `tool` | `command -v <tool>` and its version flag |
+| `secret` | the engine's own for a name a workflow's `requires.env` declares: `wf doctor --json -w "$REPO_DIR/.workflow"` has no `required_env` finding whose `subject` is the name; for another name, the key-name lister under the rules lists it in the file it was written to. The output recorded is "set" or "not set", never anything from the file |
+| `service` | a probe you write and the user approves before it runs: reset the test database with the project's own command, or one request to the dev server |
+| `network` | a reach probe the user approves: one HTTP request (`curl -sS -o /dev/null -w '%{http_code}' <url>`) or one TCP connect |
+| `device` | list the devices on the device host, with a command the user approves |
+| `account` | the connection's own check (`wf integration verify <name> -w "$REPO_DIR/.workflow"`), or the service CLI's own sign-in status (`gh auth status`) |
+| `hook` | run it once in a scratch clone of the repository (`git clone -q "$REPO_DIR" "$(mktemp -d)/repo"`), never in the user's checkout, with a command the user approves; remove the clone afterwards |
+
+When the walk is done, record the list again with step 2's command, every
+pick, status and proof in it.
+
+**How the next steps pick up from it.** Step 4's board pass installs what
+the lanes declare, as before. Step 5 takes every secret picked now that is
+still missing, beside the ones the board pass names. `wf doctor --onboarding`
+stays the finish line (step 6): its `harness_audit` rows name each piece
+picked now or later that is still missing, with its setup steps, and a piece
+in the Harness shows on its `harness` row instead. Once step 6 is done, run
+the proof of each piece the board pass set up and record the list again, so
+the record says what is present. Run this step again on request (after a big
+change to the repository): the record keeps every pick.
+
+**Verify**: `wf harness audit --show -w "$REPO_DIR/.workflow"` lists every
+piece with its pick, each piece picked now is either present on a passing
+proof or missing with its failure, and the last `--record` exited 0.
+
 ## Optional: copy settings from another machine (a profile)
 
 A profile carries a board's setup **without secrets**: the plugin set with
@@ -952,9 +1338,12 @@ do: adding a viewer, turning merging on. Then it reads the lanes this board
 now has and installs, as this user, everything they declare: the tools, the
 AI CLI each agent step runs, the hook `python3`'s modules, CLI plugins, MCP
 servers and skills. Then it installs the board's loop and dashboard as this
-user's services (`board.services`), and finishes on `wf doctor --onboarding
---smoke` (`board.doctor`), which spends one agent run. The yes from step 2
-covers it. Show the plan first; it changes nothing:
+user's services (`board.services`), registers the board's own MCP server
+(`wf mcp serve -w <workspace>`) at user scope with each AI CLI the lanes run,
+each CLI its own way (`board.mcp.<cli>`), so the user's own AI sessions can
+read and act on the board, and finishes on `wf doctor --onboarding --smoke`
+(`board.doctor`), which spends one agent run. The yes from step 2 covers it.
+Show the plan first; it changes nothing:
 
 ```bash
 . ~/.wf-setup-myproject.env
@@ -964,15 +1353,15 @@ python3 ~/.wf-setup-myproject.read.py ~/wf-install-myproject.board.jsonl
 
 Exit 2 with no plan is a refused answers file: the lines name every fault
 (never a value), and nothing was written. Correct the answer in the settings
-file, run step 3c's block again (it rewrites the file first; `wf plugin new`
-then refuses the plugin that is already there, as expected) and step 3e's,
-then this one.
+file, run step 3c's block again (it rewrites the file first, then stops at the
+plugin that is already there, as expected) and step 3e's, then this one.
 
 Tell the user what it will install (the `MISSING` lines) and which steps are
 admin (they come back as needs). The AI CLI it names (`require.tool.<cli>`)
 is the one answer 4 chose; any other is a mismatch to report, not a new
-question. If anything there was not in what they said yes to (the disk rule
-included), ask before going on. Then run it:
+question. With the user's own workflows and none written yet, it names no AI
+CLI: their workflows' steps will. If anything there was not in what they said
+yes to (the disk rule included), ask before going on. Then run it:
 
 ```bash
 . ~/.wf-setup-myproject.env
@@ -991,12 +1380,25 @@ yet, and the next board pass rewrites the services, which undoes a hand edit
 of either, so this skill cannot make it read-only. Tell the user; if they want
 it read-only, report that it waits on an installer option.
 
+The board's MCP entry is named `board`, or `board-<board name>` when this
+machine already has a `board` entry (another board's, or the user's own). A
+re-run leaves a right entry as it is and never touches an entry under any
+other name. When both names are taken by other entries, `board.mcp.<cli>` is a
+`conflict` need whose command replaces `board-<board name>`: it changes an
+entry of the user's, so ask before running it. Doctor's `board_mcp` row proves
+the entry: the CLI's own `mcp list` names it, and one `board_info` call through
+it answers.
+
 **Verify**: the reader prints a `VERDICT:` line and no `FAIL board.services`
-line, and the dashboard answers:
-`curl -s "localhost:$PORT/api/version"`. If `board.services` waits on an item
-(`skip`) or names a need, deal with that need, then run the block again.
+or `FAIL board.mcp.` line, and the dashboard answers:
+`curl -s "localhost:$PORT/api/version"`. If `board.services` or a
+`board.mcp.<cli>` step waits on an item (`skip`) or names a need, deal with
+that need, then run the block again.
 
 ### 4b. The trackers
+
+With the user's own workflows (`LANES=own`), skip this step: no tracker
+extension is installed.
 
 The board pass wrote each extension's values and switched its poller on or off
 from the answers file (answer 2): `integrations.github` always, since the lanes
@@ -1062,6 +1464,8 @@ wf settings set WF_MCP_ALLOW '["<server>"]' -w "$REPO_DIR/.workflow"   # names a
 **Verify**: `wf settings get WF_QA_APPLICABLE -w "$REPO_DIR/.workflow"` prints
 answer 3's value from `settings.json`, and for "later" no value of the board's:
 `wf stage deferrals -w "$REPO_DIR/.workflow"` lists the deferred stage instead.
+With the user's own workflows it prints no value of the board's either: answer
+3 is not written, and a QA stage is one their workflows declare.
 
 ## Step 5. Secrets and sign-ins (user steps)
 
@@ -1096,11 +1500,50 @@ wf_secret() {  # usage: wf_secret KEY FILE
   printf "%s='%s'\n" "$k" "$v" >> "$f"; unset v
   echo "$k written to $f (value not shown)"
 }
-wf_secret GH_TOKEN "$HOME/code/myproject/.workflow/.env"   # example: KEY and the file doctor named
+wf_secret MY_API_KEY "$HOME/code/myproject/.workflow/.env"   # example: KEY and the file doctor named
 ```
 
 Afterwards you may check that a key is present: list the file's key names with
 the block under the rules, which prints names and never a value.
+
+**The board's `GH_TOKEN` goes in the board env file**,
+`/etc/workflow-engine/projects/$BOARD.env`, on Linux and macOS alike: never
+`.workflow/.env` and never a plist. The loop and the dashboard load it at
+start for every key their service does not set, so every AI step they run
+gets it, unless the board sets `WF_STEP_ENV=allowlist` (see the next
+section). Doctor names this file when a `GH_TOKEN` is missing. Only when the
+board needs a token rather than `gh`'s stored login (step 1a):
+
+1. The one admin step. The user runs it in their own terminal, as the user the
+   services run as, after `. ~/.wf-setup-myproject.env` sets `BOARD`:
+   `sudo install -d -m 0755 /etc/workflow-engine/projects`, then, only if
+   `/etc/workflow-engine/projects/$BOARD.env` is not there yet,
+   `sudo install -m 0600 -o "$USER" -g "$(id -gn)" /dev/null "/etc/workflow-engine/projects/$BOARD.env"`.
+   It makes that directory and an empty file the user owns, mode 600, and
+   changes nothing else. No `WF_WORKSPACE` line goes in the file: that line
+   makes it declare a system unit, and `wf service install` then refuses this
+   board.
+2. The user writes the token with the secret command, as themselves:
+
+```bash
+. ~/.wf-setup-myproject.env
+wf_secret GH_TOKEN "/etc/workflow-engine/projects/$BOARD.env"
+```
+
+3. You restart both services so they load it, if the board pass already
+   installed them: `wf service uninstall --workspace "$REPO_DIR/.workflow"`,
+   then the board pass (step 6) installs and starts them again. The board
+   pass alone leaves a running service whose unit did not change as it is, so
+   it would not load the file. On Linux the uninstall refuses while the loop
+   runs a step and names it: run it again once that step is done.
+
+**A `GH_TOKEN` already in `.workflow/.env`** (an earlier version of this
+skill put it there) moves to the board env file. The user does steps 1 and 2
+above and deletes the `GH_TOKEN=` line from `.workflow/.env` in their editor;
+then you do step 3. A copy left there still wins for the pollers, `wf act`
+and connection probes, which lay `.workflow/.env` over the service's
+environment. A `wf exec` or `wf run` typed in a shell never reads the board
+env file: it gets the shell's environment and `.workflow/.env`.
 
 **Sign-ins.** The user also:
 
@@ -1110,10 +1553,162 @@ the block under the rules, which prints names and never a value.
 - signs in to each MCP server or plugin the board pass names as a `sign-in`
   need, with the command it names;
 - keeps `gh` signed in (done in step 1a). The loop uses that sign-in; a
-  `GH_TOKEN` is needed only if the board pass names one.
+  `GH_TOKEN` is needed only if the board pass names one, and then it goes in
+  the board env file (above).
 
 **Verify**: each agent CLI's own status command reports signed in (Claude
 Code: `claude auth status`). The secret needs are re-checked in step 6.
+
+### A least-privilege GitHub token for AI steps
+
+AI steps run unattended with permission prompts skipped, so they can use
+everything the GitHub login they inherit allows. That login is a `GH_TOKEN`
+(else `GITHUB_TOKEN`) in the loop's service environment, a token a lane
+declares in its `env:`, or else `gh`'s stored login from step 1a. Doctor's
+`github_token` row names each one and the scopes it carries beyond what the
+lanes need. On a board whose GitHub App owns the board repository, the row
+says steps use the App instead and there is nothing to trim here.
+
+A board's token lives in its board env file,
+`/etc/workflow-engine/projects/$BOARD.env`, owned by the user the services
+run as, mode 600, on Linux and macOS alike (step 5 creates it). Never put it
+in a plist or in `.workflow/.env`. `/etc/workflow-engine/wf.env`, on a box
+that has one, is the updater's: its `GH_TOKEN` installs the engine.
+
+To keep the token from the lanes that do not need it, a lane whose steps run
+`gh` or `git` themselves declares `GH_TOKEN` in its `env:` (or `requires.env`)
+and the user runs
+`wf settings set WF_STEP_ENV allowlist -w "$REPO_DIR/.workflow"`: AI steps
+then get only their lane's keys, their AI sign-in and the engine's own
+settings. A step's `wf act` needs no declaration: it reads the board env file
+itself, so an action keeps the token while the agent's own env does not hold it.
+While the setting is at its default, `warn`, doctor's `step_env`
+row names every key it can read from the loop's unit files and the board env
+file that no lane declares. It cannot read what the loop's launcher adds (the
+ssh agent socket `SSH_AUTH_SOCK`, a user manager's session bus and runtime
+dir, a hand-started loop's shell), which `allowlist` also keeps from the
+steps, and with no loop unit it warns even when the file is clean. Check a
+lane that uses git over ssh or `systemctl --user` before the flip. Once the
+setting is `allowlist` the row is OK and names the mode, listing no keys.
+
+What the lanes need:
+
+- **A classic token or `gh`'s login**: `repo`, plus `workflow` when a lane
+  edits CI files. `read:org` and `gist` are `gh`'s own minimum and are not
+  flagged. Anything else (`admin:org`, `delete_repo`, ...) is extra.
+- **A fine-grained token**: only the board's repositories, with Contents,
+  Pull requests, Issues, Actions and Workflows set to read and write. It has
+  one owner, and `gh` is git's credential helper (step 1a), so use one only
+  when the private engine, plugin and extension store repositories from
+  step 1a belong to that owner too; otherwise updates fail.
+
+If the row warns about `gh`'s stored login, this is a user step: give them
+the command with the scopes doctor named, to run in their own terminal as the
+user the loop runs as. It opens a browser sign-in.
+
+```bash
+gh auth refresh -h github.com --remove-scopes admin:org   # example: the scopes doctor named
+```
+
+If the row warns about a `GH_TOKEN` or `GITHUB_TOKEN`, the user makes a new
+token without those scopes and swaps it in for the old one in the board env
+file: they delete the old line in their editor and write the new one with
+step 5's secret command, then you restart both services as step 5 says. Run
+doctor again afterwards; the row reads OK once only the needed scopes are
+left.
+
+### A GitHub App for the board
+
+Offer this when the board's repositories are on github.com. Skip it, saying
+so plainly, on GitHub Enterprise Server (`wf github-app link` says the board
+has no github.com repository) or when the user is not an admin of the
+repositories' owner (they cannot register an App). If the command refuses for
+another reason (a failed `gh` lookup, several owners), its JSON `reason` and
+`fix` say what to do; that is not a skip.
+
+Say in plain words what it changes: the board gets its own GitHub API budget
+(5,000 requests an hour, growing with repositories and users) instead of
+sharing the person's; pull requests and commits made by AI steps show as the
+App, not the person; and `gh` calls that need a user, such as `gh api user`,
+do not work as the App. If they decline, move on.
+
+1. After `. ~/.wf-setup-myproject.env`, run
+   `wf github-app link --json -w "$REPO_DIR/.workflow"`. Give the user its `url`
+   (never build the link by hand). It is pre-filled: name, private, no
+   webhook, and the permissions the lanes need (metadata read; contents,
+   pull requests, issues, actions and workflows write; checks and statuses
+   read). If a lane declares a permission beyond those, name it and have the
+   user add it on the form. App names are unique across GitHub: if it
+   refuses the pre-filled name, the user changes it on the form.
+2. The user registers the App, notes its numeric App ID, installs it on only
+   the repositories in `repos`, and downloads the private key.
+3. The key goes on the board's machine without being shown, outside any
+   repository, mode 0600, owned by the user the services run as. On a remote
+   box the user first copies the downloaded `.pem` there from their own
+   terminal (for example `scp`), never through the chat. Then, after
+   `. ~/.wf-setup-myproject.env`, they run
+   `sudo install -d -m 0755 /etc/workflow-engine/projects` and
+   `sudo install -m 0600 -o "$USER" -g "$(id -gn)" <the.pem> "/etc/workflow-engine/projects/$BOARD.pem"`,
+   and delete every downloaded copy. Never read the key, and never take it
+   through the chat.
+4. Write `WF_GITHUB_APP_ID=<id>`, `WF_GITHUB_APP_KEY_FILE=/etc/workflow-engine/projects/<BOARD>.pem`
+   and `WF_GITHUB_APP_OWNER=<owner>` (`owner` from the link) as lines in the
+   board env file `/etc/workflow-engine/projects/$BOARD.env`; none is a
+   secret. If the file is not there yet, the user makes it with step 5's admin
+   step (the `sudo install -m 0600 ... /dev/null` line) first. Then restart
+   both services as step 5 says. Only `wf loop` and `wf dashboard` load that
+   file, so a `wf exec` or `wf run` typed in a shell still runs as the person.
+5. Finish only on proof: `wf doctor --onboarding` reads the same file. Its
+   `github_app` rows must all be OK, and one must read "App <id> is installed
+   on <owner> (installation <n>)" with the App's quota beside the person's.
+   A single row saying "not configured" means the keys were not found: that
+   is not a pass. Otherwise name the failing row and its fix.
+
+### AWS logins for the AWS toolkit
+
+Only when step 3c turned the AWS toolkit on. Its docs and skills need no AWS
+login. Live AWS calls through its server sign only with the profiles named in
+`aws_mcp_profiles` in `toolkit.config.yaml`, which the lanes export to agent
+steps as `AWS_MCP_PROXY_PROFILES`. Read-only is IAM's job, not the skill's: the
+profiles must be roles that cannot write. Never name a person's own profile.
+
+Never read a credential file and never print a secret, here or anywhere. As
+the user the board runs as, run `aws sts get-caller-identity`. It prints an
+account and an ARN, and no secret. Without the AWS CLI, list only the names of
+the `AWS_*` variables in the loop's environment, and whether `~/.aws` exists.
+
+- **A login is found and `aws_mcp_profiles` is blank**: a remaining need. Its
+  fix: name the board's read-only profiles in `aws_mcp_profiles`.
+- **Profiles are named** (space-separated, in `aws_mcp_profiles` in
+  `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`):
+  1. Commit, then `wf assemble` and `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
+     again, so the installed lanes carry the names.
+  2. The same names go in the board env file,
+     `/etc/workflow-engine/projects/$BOARD.env` (step 5's `GH_TOKEN` part
+     makes it), as one line: `AWS_MCP_PROXY_PROFILES="<name> <name>"`. It is
+     not a secret, so the user adds the line in their editor. Then restart
+     both services as that part's step 3 says
+     (`wf service uninstall --workspace "$REPO_DIR/.workflow"`, then the board
+     pass). The lanes pin only their own steps, but the server loads in every
+     AI step on the board; with the line there, every step and the Harness
+     test call sign with these names.
+  3. Prove each one resolves with `aws sts get-caller-identity --profile <name>`.
+     Then prove a write is denied: get the role's ARN with
+     `aws iam get-role --role-name <role name from the assumed-role ARN> --query Role.Arn --output text`,
+     then run `aws iam simulate-principal-policy` on it for a few write
+     actions (`s3:PutObject`, `ec2:RunInstances`, `iam:CreateUser`). If the
+     user has no permission to simulate, say "could not prove". Never say
+     "passed" for a write you did not see denied.
+
+With the names in the board env file, the Harness test call (Claude Code
+boards only) carries them too, so a wrong name shows there as a server that
+does not start. This check is still what proves each name resolves and that a
+write is denied.
+
+The server installs per OS user on every CLI (Claude Code's plugin,
+`codex mcp add`, `gemini mcp add -s user`). A person's own sessions of that
+CLI on that user load it too, and sign with whatever their shell has. Tell the
+user.
 
 ## Step 6. Run the board pass until it is done
 
@@ -1143,6 +1738,13 @@ Known ones:
 
 - `doctor.agent_cli` refuses until the user has signed in to the agent CLI as
   this user (step 5).
+- With the user's own workflows, `doctor.workflows_installed` refuses until
+  their plugin has a workflow, and `doctor.agent_cli` and `doctor.smoke` warn
+  while no step names an AI. What the first workflow does is the user's
+  decision, and writing it is the next step: the `workflow-engine-author`
+  skill ("Without the shared lanes") writes and proves it in
+  `$PLUGINS_DIR/$BOARD`, `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
+  installs it, and then the board pass runs again.
 - On macOS, a `doctor.tools` need naming `flock` comes on every Mac because
   doctor matches the word in the toolkit's portable lock helper, a known engine
   issue. Until a release fixes it, report that one need as known, not as a
@@ -1152,6 +1754,12 @@ Known ones:
   Run the board pass again after the time it names; only a run with no
   waiting need finishes. `doctor.loop_heartbeat` right after the services
   started is the same: run it again a minute later.
+- With `PR_REPOS` empty (answer 2 watched no pull requests), the board's
+  Review comments and Red CI fixer checks report `WF_PR_REPOS` as not
+  configured. That is the user's choice, not a fault, and doctor does not
+  count it: in the sign-off, name both checks as off by choice, never as
+  failing. `wf settings set WF_PR_REPOS owner/name -w "$REPO_DIR/.workflow"`
+  turns them on later.
 - `doctor.push_access` refuses when the `gh` account cannot push to `origin`
   (step 3a). That is the user's to grant; the board cannot publish without it.
 - `doctor.base_branch` refuses when `base_branch` in the project plugin's
@@ -1187,9 +1795,9 @@ Known ones:
 - `answers.settings.WF_AUTO_MERGE` comes only when answer 6 chose merging: the
   user runs the `wf settings set … --yes` it names; the installer never says
   yes for them.
-- Phone access (answer 7) is not a line the pass prints: nothing in the
-  installer serves the dashboard to a phone yet. Name it as waiting on an
-  installer option, with today's way in ("Reach the dashboard").
+- Phone and other-device access (answer 7) is not a line the pass prints:
+  the installer does not set up the tailnet. Once the pass is done, set it up
+  with the tailnet path of "Reach the dashboard from your other devices".
 - No test command (step 3a found none) is not a line either: the lanes' test
   gate refuses every landing until the user names the command and you set
   `test_gate_command` in `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`, commit,
@@ -1201,6 +1809,26 @@ it cannot yet and what stops it. The needs and doctor's sign-off are the
 evidence for that sentence; a list of healthy mechanisms is not the sentence.
 No task has run at this point, so say that as well: the first task the user
 arms is the proof.
+
+Once the pass has exited 0, go on to "Optional: Design my dashboard" below.
+
+## Optional: Design my dashboard
+
+Offer this only after step 6 has signed the board off (exit 0): a person
+judges a dashboard best on their own real data, and a board that runs has
+some.
+
+Give the user the board's own read-only page first, whatever they answer next:
+`http://127.0.0.1:$PORT/my` on this machine (from another device, the address
+they use there, with `/my`). It shows the default page until they choose
+their own. The full dashboard's header has no link to `/my` yet, so they
+bookmark it.
+
+Then offer it in one sentence: "Do you want a page of your own at `/my`, made
+for how you work? I build two or three on your board's data and you pick
+one." On a yes, follow the `design-my-dashboard` skill: it has its own few
+questions and finishes on `wf doctor`'s `custom_dashboard` row. On a no, stop
+here; they can say "design my dashboard" at any time.
 
 ## Optional: a model on this computer (Ollama)
 
@@ -1225,9 +1853,24 @@ requests changes.
 A lane that has not run on this computer yet still runs, with a warning
 before each step until that step has finished here once.
 
-## Reach the dashboard from your laptop
+## Reach the dashboard from your other devices
 
-The dashboard listens on the machine's loopback only. From the laptop:
+The dashboard listens on the machine's loopback only, with no key, unless
+people hold personal keys (answer 7's viewers each get one): then every
+dashboard of the board needs a key, and the board env file keeps
+`WF_DASHBOARD_TOKEN`, as `wf doctor`'s `board_users` row asks. Answer 7
+picked one of two ways in:
+
+- **SSH** (today's way, from a computer): a tunnel or the desktop app.
+- **The tailnet** (a phone, a tablet or another computer on the person's
+  Tailscale network): a second dashboard of this board, which Tailscale Serve
+  proxies the tailnet to. Each person signs in with their Tailscale login and
+  types no key. The main dashboard stays as it is, so SSH and the desktop app
+  keep working. This is the default way over the tailnet.
+
+### SSH
+
+From the laptop:
 
 ```bash
 ssh -N -L 8787:127.0.0.1:<PORT> <host>     # then open http://localhost:8787
@@ -1237,6 +1880,192 @@ Or, in the Workflow Engine desktop app: **Add a board → Connect to a dev box**
 pick the host; it opens the same tunnel and lists this board. Do not bind the
 dashboard to a public address: a non-loopback bind needs
 `WF_DASHBOARD_TOKEN`, and the engine refuses to start without it.
+
+### The tailnet
+
+You run it, after step 6, with `. ~/.wf-setup-myproject.env` setting `BOARD`,
+`PORT` and `REPO_DIR`. The board env file
+(`/etc/workflow-engine/projects/$BOARD.env`) keeps no dashboard keys: every
+dashboard of the board loads it, so a token there makes the desktop app and
+browser extensions, which reach the main dashboard with none, get 401. The
+tailnet dashboard's keys go in its own settings file. The one exception is a
+board where people hold personal keys (`wf user list` shows a person with no
+login): there every dashboard needs a key anyway, the machine callers (doctor's
+probe, the updater's health gate, hooks that POST) read `WF_DASHBOARD_TOKEN`
+from the board env file, and it stays there.
+
+1. **Check it can work here.**
+   - **On a Mac, stop here** and say plainly: Tailscale login sign-in cannot
+     work on a Mac yet. The Tailscale app hides Serve's connections,
+     so the engine refuses the tailnet dashboard there. The board keeps its
+     token. A phone signs in once as a device instead (the dashboard's
+     Settings → Notifications → Remember this device, with the token or a
+     person's key); from a computer, use SSH.
+   - Read the machine's tailnet name and the login it is signed in with:
+
+     ```bash
+     tailscale status --json | python3 -c 'import json, sys; s = json.load(sys.stdin); me = s["Self"]; print("state:", s["BackendState"]); print("name:", me["DNSName"].rstrip(".")); print("login:", s["User"][str(me["UserID"])]["LoginName"])'
+     ```
+
+     The state must be `Running` and the name `<machine>.<tailnet>.ts.net`
+     (no name: the tailnet's admin turns on MagicDNS and HTTPS certificates
+     in Tailscale's admin console). Confirm the login with the user: it must
+     be the one they sign in with on their other devices (a tagged machine
+     reads `tagged-devices`; then take theirs).
+   - Who runs Tailscale: `ps -o user= -C tailscaled`. `root` is right. When
+     it is the user the board runs as, stop and use SSH: every program of
+     that user could sign in as anyone. Any other user means userspace mode:
+     `WF_DASHBOARD_PROXY_PEER_USER` must name it (step 4), and any tailnet
+     device that can reach this machine's ports reaches the dashboard, so go
+     on only if the tailnet's policy lets port 443 alone reach this machine.
+   - Tailscale SSH's port forwarding must be off. `tailscale debug prefs`
+     showing `"RunSSH": false` is enough. With `true`, the user checks in
+     their own terminal:
+     `sudo grep -qzx TS_SSH_DISABLE_FORWARDING=1 "/proc/$(pidof tailscaled)/environ" && echo off || echo on`.
+     `on`: they turn Tailscale SSH off (`sudo tailscale set --ssh=false`), or
+     put `TS_SSH_DISABLE_FORWARDING=1` in tailscaled's environment
+     (`/etc/default/tailscaled` in the Linux package) and restart tailscaled.
+     Until it says `off`, stop: anyone Tailscale SSH lets in could sign in as
+     anyone.
+2. **Give each person their login.** It prints no key:
+
+   ```bash
+   wf user add <name> --role approver --login <login> -w "$REPO_DIR/.workflow"
+   ```
+
+3. **Make the settings file** (an admin step the user runs). Read the two
+   doctor rows this section uses:
+
+   ```bash
+   wf doctor --json -w "$REPO_DIR/.workflow" | python3 -c 'import json, sys; [print(f["code"], f["severity"], f["detail"], "fix: " + f["fix"], sep="\n  ") for f in json.load(sys.stdin)["findings"] if f["code"] in ("board_env_dashboard_keys", "tailnet_signin")]'
+   ```
+
+   While the settings file is not there, the `tailnet_signin` fix names it
+   (under `/etc/workflow-engine/tailnet/`; `<settings-file>` below) and the
+   `sudo install` command that makes it, owned by the user, mode 600. The
+   user runs that command in their own terminal. Never under `projects/`:
+   there it would become the board env file.
+4. **Fill it**, in this order, never reading it:
+   - You add the tailnet name (and `WF_DASHBOARD_PROXY_PEER_USER=<user>` the
+     same way, when step 1 needs it):
+
+     ```bash
+     printf 'WF_DASHBOARD_ALLOWED_HOSTS=%s\n' '<machine>.<tailnet>.ts.net' >> <settings-file>
+     ```
+
+   - **Keys already in the board env file.** When `board_env_dashboard_keys`
+     warns, the board env file holds dashboard keys. The user, in their own
+     editor, moves its `WF_DASHBOARD_TOKEN=` line into the settings file as
+     it is, and deletes the `WF_DASHBOARD_ALLOWED_HOSTS`,
+     `WF_DASHBOARD_PROXY_IDENTITY` and `WF_DASHBOARD_PROXY_PEER_USER` lines
+     (the key-name lister under the rules shows which are there). Only those
+     lines: never rename, move or delete the board env file, which keeps
+     `GH_TOKEN` and the board's other keys. Then the main dashboard reloads
+     it: `wf service uninstall --workspace "$REPO_DIR/.workflow" --what dashboard`,
+     then the board pass (step 6) installs it again.
+   - The user writes the token with step 5's secret command, in their own
+     terminal (paste the `wf_secret` block again in a new one). A new token
+     comes from `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`
+     there. A moved one reads "already set", which is fine. Nobody types it
+     day to day: it is the way in while sign-in is off, so they keep it with
+     their passwords.
+
+     ```bash
+     wf_secret WF_DASHBOARD_TOKEN <settings-file>
+     ```
+
+   - Check with the key-name lister: the settings file lists
+     `WF_DASHBOARD_TOKEN` and `WF_DASHBOARD_ALLOWED_HOSTS`, and the board env
+     file lists neither. Where people hold personal keys it lists
+     `WF_DASHBOARD_TOKEN` and no other dashboard key: that token stays, as
+     `board_users` asks, and nobody removes it (the machine callers would get
+     401).
+5. **Install it** on its own port, `<tailnet-port>`: the first free one after
+   `PORT`. The board pass never writes, restarts or removes this unit. A
+   refusal (exit 3) names its reason; pass it on verbatim.
+
+   ```bash
+   wf service install --workspace "$REPO_DIR/.workflow" --what tailnet-dashboard --port <tailnet-port>
+   ```
+
+6. **Point Tailscale Serve at it**, as an HTTP proxy only. Never `--tcp` and
+   never Funnel: a raw TCP forward passes any header, so anyone could sign in
+   as anyone. When `tailscale serve status` shows port 443 already serving
+   something, stop: never replace it. When `tailscale serve` says access is
+   denied, the user runs the same command with `sudo` in their own terminal.
+
+   ```bash
+   tailscale serve --bg --https=443 http://127.0.0.1:<tailnet-port>
+   ```
+
+7. **Prove it.** The tailnet path finishes only on these four answers (on a
+   board where people hold personal keys, the first one's `401` is its
+   expected answer, below). On any other answer, stop and do what it says.
+   None of them sends or prints the token.
+   - The main dashboard still answers with no key (the desktop app's probe):
+
+     ```bash
+     curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$PORT/api/workspace"
+     ```
+
+     `200`. `401`: something still makes it want a key. If
+     `board_env_dashboard_keys` still warns, step 4 left a key in the board
+     env file. With no such row, and a person with no login in `wf user list`,
+     people hold personal keys on this board, so every dashboard wants one,
+     the main one included: `401` is right there, and the path still finishes
+     on the other three answers. Say so, and that the desktop app then signs
+     in with a key. With no such row and nobody holding a key, something else
+     sets a key for the main dashboard: find it before going on.
+   - A login header forged on this machine is refused:
+
+     ```bash
+     curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: <machine>.<tailnet>.ts.net' \
+       -H 'Tailscale-User-Login: <login>' "http://127.0.0.1:<tailnet-port>/api/whoami"
+     ```
+
+     `401`. `400`: the name is not in `WF_DASHBOARD_ALLOWED_HOSTS` (step 4).
+     `200`: the dashboard trusts a header this machine's user sent. Stop,
+     remove it (`wf service uninstall --workspace "$REPO_DIR/.workflow" --what tailnet-dashboard`)
+     and report an engine bug (the next section).
+   - Through Serve, it names the person. On their other device, signed in to
+     Tailscale with their login, the user opens
+     `https://<machine>.<tailnet>.ts.net/api/whoami`: it shows
+     `"name": "<name>"` and `"role": "approver"`. A password prompt or 401:
+     that device uses another login than step 2's (`wf user list` shows
+     it), or the request came from this machine, where a login never counts.
+     They never type the token there.
+   - `wf doctor` says sign-in is on: step 3's block shows `tailnet_signin`
+     starting "Tailscale login sign-in is on". Anything else: do its fix,
+     then run these proofs again.
+
+   Then the board is at `https://<machine>.<tailnet>.ts.net` on each of the
+   person's devices.
+
+## Reporting an engine bug
+
+Report a bug only when the engine itself is at fault. Report it when:
+
+- a `wf` command ends in a Python traceback;
+- `wf doctor` says a check "itself failed";
+- a documented command or flag does not exist;
+- a shipped reference workflow fails `wf assemble` or `wf workflow check` unmodified;
+- a shipped hook or lane fails on a supported OS while `wf doctor` is clean;
+- a printed fix, applied exactly, does not work.
+
+Do not report it for: a `wf doctor` refusal whose fix works; a provider outage or usage cap; an `ERR_*` in YAML the user wrote; the user's own hooks; network failures. The test: would a fresh install on a supported OS, with correct inputs, hit this?
+
+When it is a real engine bug:
+
+1. Fix what is the user's first (their own YAML, hooks, inputs).
+2. Draft it: `wf report --draft --summary "<one line>" <where> --error-file <file> --json`. `<where>` is where it broke, one of `--task <id>`, `--integration <name>` or `--command "wf ..." --exit-code <n>`; the file holds the error text (at most 8 KB). Add `--repro "<steps>"` when you have them. The summary is at most 300 characters and the repro at most 2,000; a value over its limit is refused, never cut. If `sending.status` is `disabled`, say why (`sending.reason`) and stop.
+3. Show the `markdown` field in full, unabridged.
+4. Ask the consent question below, verbatim:
+
+   > I think this is a bug in the Workflow Engine, not in your setup: *<one line>*. I drafted a report. This is exactly what would be sent, nothing else: *<the `markdown` field, unabridged>*. It has versions, `wf doctor` findings, the failing step and its error, and my description. It does not have your code, your `.env` or your task contents. Secrets, and the paths and names it can recognise, are replaced with markers, but please read it before you answer. Send it to Gnarlysoft? (yes / no / change it)
+
+5. Only "yes" runs `wf report --send <id>` (the `id` from the draft). It prints a pre-filled GitHub link and opens no connection: nothing is sent until the user opens the link and presses Submit on that page. Give them the link, and never say it was reported until they say they submitted it. "change it" makes a new draft with step 2's call, changed as asked. Anything else is no.
+
+Rules: one report per fingerprint per session. No secret or client name in `--summary`. Add `--include-task-body` only when the user asks for it.
 
 ## Where things are
 
@@ -1249,8 +2078,10 @@ never edit them by hand.
 | Installer log | `~/.local/share/wf/install.log`: every run of either pass |
 | What the passes printed | `~/wf-install-<BOARD>.machine.jsonl`, `~/wf-install-<BOARD>.board.jsonl` (this skill's copies) |
 | Board | `$REPO_DIR/.workflow` (`settings.json`, `.env`, `.env.integrations`, `plugins.json`) |
-| Shared lanes and project plugin | `$PLUGINS_DIR/wf-toolkit`, `$PLUGINS_DIR/<BOARD>` (a git repo the user owns) |
-| Answers file | `$PLUGINS_DIR/<BOARD>.answers.json`: the interview's answers, which `wf plugin new` and the board pass read (no secret) |
+| Board env file | `/etc/workflow-engine/projects/<BOARD>.env`, owned by this user, mode 600, on Linux and macOS: the board's `GH_TOKEN`, which the loop and the dashboard load at start, and no dashboard keys (unless people hold personal keys: then its `WF_DASHBOARD_TOKEN`). The user writes it (step 5), not the board pass; the token never goes in a plist |
+| Tailnet dashboard (Linux) | user unit `local.wf.tailnet-dashboard.<BOARD>.service`, and its settings file `/etc/workflow-engine/tailnet/<BOARD>.env` (owned by this user, mode 600: its token and tailnet name). Set up in "Reach the dashboard from your other devices"; the board pass never touches either |
+| Shared lanes and project plugin | `$PLUGINS_DIR/wf-toolkit`, `$PLUGINS_DIR/<BOARD>` (a git repo the user owns); with the user's own workflows, only `$PLUGINS_DIR/<BOARD>`, which holds them |
+| Answers file | `$PLUGINS_DIR/<BOARD>.answers.json`: the interview's answers, which `wf plugin new` and the board pass read (with the user's own workflows, the board pass alone; no secret) |
 | Services (Linux) | systemd user units `local.wf.loop.<BOARD>.service` and `local.wf.dashboard.<BOARD>.service` in `${XDG_CONFIG_HOME:-~/.config}/systemd/user/` |
 | Services (macOS) | LaunchAgents `~/Library/LaunchAgents/local.wf.loop.<BOARD>.plist` and `local.wf.dashboard.<BOARD>.plist` |
 | Logs (Linux) | `journalctl --user -u local.wf.loop.<BOARD>`, `journalctl --user -u local.wf.dashboard.<BOARD>` |

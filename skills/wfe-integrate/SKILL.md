@@ -79,7 +79,7 @@ curl -s <url>/api/v1/
 
 Ask the person which folder the app should live in, and work there. If no one
 can answer, use the current folder. Copy the starter into it first; every
-command from here on runs `python3 quickstart.py` in that folder:
+starter command from here on runs in that folder (`python3 quickstart.py ...`):
 
 ```bash
 cp <skill-dir>/starter/quickstart.py .
@@ -231,8 +231,10 @@ this entry:
   config then holds the key file's path, never the key.
 - Tell the person never to run the helper in a chat: it prints the key.
 - Another MCP client: use its own secret store, never a file that is committed.
-- On the board's own machine, local MCP needs no pairing and no key file:
-  `claude mcp add board -- wf mcp serve -w <workspace>`.
+- On the board's own machine, local MCP needs no pairing and no key file.
+  The board pass registers `wf mcp serve -w <workspace>` with each AI CLI the
+  lanes run, at user scope, as `board` (or `board-<board name>`); the
+  contract's "Local MCP" shows each CLI's own command for doing it by hand.
 
 Then, in a new session of the AI client, ask it to call `needs_you_list`. Its
 answer is the proof, and for local MCP it is the read proof too. If no one can

@@ -43,7 +43,7 @@ A stable field is renamed or removed in three steps:
   "did you mean" when a listed field is close.
 - `wf plugin install` prints the same report as warnings, then installs.
 - At load, these blocks refuse a field they do not list, so the manifest does
-  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
+  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `ai_accounts`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
 
 ## Fields
 
@@ -63,6 +63,7 @@ A stable field is renamed or removed in three steps:
 | `tags` | list of string |  | stable | Free-form labels. |
 | `depends` | mapping of name to string |  | stable | Other extensions this one needs: extension name to version spec (`>=X.Y.Z`, `^X.Y.Z`, `==X.Y.Z` or a bare `X.Y.Z`). |
 | `engine` | string |  | stable | The lowest engine this extension runs on, as a version spec such as `>=1.2.42`. Install refuses an engine below it. |
+| `sdk` | string |  | stable | The lowest developer kit (`wf_sdk`) this extension needs, as a version spec such as `>=1`. Install refuses a wf whose kit is older. Also set `engine:` to the first wf that ships the kit: an older wf ignores this key. |
 | `config` | list of mapping |  | stable | The extension's own env keys, the ones its hooks and bin/ scripts read. |
 | `config[].key` | string | yes | stable | The env var name. |
 | `config[].type` | one of `bool`, `csv`, `enum`, `int`, `secret`, `string` | yes | stable | The field type the dashboard form renders. |
@@ -76,13 +77,14 @@ A stable field is renamed or removed in three steps:
 | `settings[].group` | string | yes | stable | The Settings page group title. |
 | `settings[].rows` | list of mapping | yes | stable | One row per config key shown. |
 | `settings[].rows[].key` | string | yes | stable | A non-secret key of this integration's own `config`. |
-| `settings[].rows[].control` | one of `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. |
+| `settings[].rows[].control` | one of `button`, `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. `button` is for a string key: a press writes the current time into it (recorded with who pressed it on a plugin row, not on an integration row). |
 | `settings[].rows[].label` | string |  | stable | The row label. |
 | `settings[].rows[].help` | string |  | stable | Help text. |
 | `settings[].rows[].applies` | string |  | stable | The rest of the sentence "applies ...". |
 | `settings[].rows[].options_from` | one of `checkpoint_states`, `workflow_names` |  | stable | Where a multi or select row's options come from. |
 | `settings[].rows[].show_if` | string |  | stable | Another toggle row of this block that must be on for this row to show. |
 | `settings[].rows[].confirm` | string |  | stable | A question asked before a change is saved. |
+| `reads_settings` | list of string |  | stable | Engine Settings keys (WF_AUTO_MERGE, WF_QA_APPLICABLE, capture_viewport) the plugin's hooks read. The Settings page shows such a row only while an installed plugin declares it. |
 | `connections` | list of mapping |  | stable | Shared credential groups that integrations name in `uses` and actions name in `connection`. |
 | `connections[].name` | string | yes | stable | The connection's name, unique in this manifest. |
 | `connections[].label` | string |  | stable | The name the dashboard shows. |
@@ -121,7 +123,7 @@ A stable field is renamed or removed in three steps:
 | `integrations[].settings.group` | string | yes | stable | The Settings page group title. |
 | `integrations[].settings.rows` | list of mapping | yes | stable | One row per config key shown. |
 | `integrations[].settings.rows[].key` | string | yes | stable | A non-secret key of this integration's own `config`. |
-| `integrations[].settings.rows[].control` | one of `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. |
+| `integrations[].settings.rows[].control` | one of `button`, `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. `button` is for a string key: a press writes the current time into it (recorded with who pressed it on a plugin row, not on an integration row). |
 | `integrations[].settings.rows[].label` | string |  | stable | The row label. |
 | `integrations[].settings.rows[].help` | string |  | stable | Help text. |
 | `integrations[].settings.rows[].applies` | string |  | stable | The rest of the sentence "applies ...". |
@@ -157,6 +159,12 @@ A stable field is renamed or removed in three steps:
 | `onboarding_probes[].command` | string | yes | stable | The command to run, from the board's repo, with the env a poller gets plus `WF_REPO_DIR` and `WF_WORKSPACE_DIR`. |
 | `onboarding_probes[].timeout_seconds` | integer |  | stable | How long one run may take, 1 to 3600. Defaults to 120. A probe that overruns is a warning and is not retried. |
 | `onboarding_probes[].opt_in` | boolean |  | stable | The probe spends real runs, so doctor runs it only with `--smoke`; without it the probe's claim is not proven. Defaults to false. |
+| `ai_accounts` | mapping |  | stable | An account provider: `list` prints the accounts it can sign in, by name; `env` prints one account's sign-in for one step. Run only by the engine as a step starts; never an action. |
+| `ai_accounts.label` | string | yes | stable | What the provider is called on screen, 1 to 40 characters. |
+| `ai_accounts.backends` | list of string | yes | stable | The AI CLIs it can sign in (`claude`, `codex`). A backend that takes no account is refused. |
+| `ai_accounts.list` | string | yes | stable | The command that prints the accounts it can sign in, by name. |
+| `ai_accounts.env` | string | yes | stable | The command that prints one account's sign-in for one step. Exit 3 says this account is signed out (unknown, or its sign-in is missing or unusable), as does an answer naming another account or giving no sign-in; that holds its steps until a check passes. Any other exit, a timeout, or an empty or malformed answer is a failed check, which never holds: the step stops and the account is not marked signed out. |
+| `ai_accounts.timeout_seconds` | integer |  | stable | How long one answer may take, 1 to 60. Defaults to 10. |
 | `requires` | mapping |  | stable | What must already be installed before this extension installs. |
 | `requires.workflows` | list of string |  | stable | Workflow names that must already be installed. |
 | `installs` | mapping of name to mapping |  | stable | How to install each item a lane declares (a tool, a CLI plugin, an MCP server, a skill), by item name: one recipe per name. A machine takes the first `system` route whose package manager it has (apt, then dnf, then brew), else the `user` steps, else the item is named with the recipe's `fix`. Two installed extensions with different recipes for one name: it is not installed. A malformed recipe refuses the manifest at load. |

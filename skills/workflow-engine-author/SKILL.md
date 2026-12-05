@@ -69,18 +69,32 @@ python3 - <ws>/plugins.json <<'EOF'
 import json, os, sys
 path = sys.argv[1]
 plugins = json.load(open(path))["plugins"] if os.path.exists(path) else {}
+needed = {d for p in plugins.values() for d in p.get("depends") or []}
 for name, p in plugins.items():
     src = p.get("source") or ""
-    tag = "PROJECT PLUGIN" if os.path.isfile(os.path.join(src, "toolkit.config.yaml")) else ""
-    print(name, p.get("version"), src, tag)
+    if os.path.isfile(os.path.join(src, "toolkit.config.yaml")):
+        tag = "PROJECT PLUGIN"
+    elif name not in needed and "/cache/integrations/" not in src:
+        tag = "PLAIN PLUGIN"
+    else:
+        tag = ""
+    print(name, p.get("version"), src, "depends:", p.get("depends"), tag)
 print(len(plugins), "plugin(s) installed")
 EOF
 ```
 
-The project plugin is the one whose source folder holds `toolkit.config.yaml`.
-If there is none, or more than one, ask the user which plugin to change. If the
-board has no plugin at all, or none of its own, go to step 7. Below, `<plugin>` is the project
-plugin's folder and `<dir>` the folder that holds it and wf-toolkit.
+The project plugin is the row tagged `PROJECT PLUGIN`: its source folder holds
+`toolkit.config.yaml`. A board with no shared lanes has none; its plugin is
+tagged `PLAIN PLUGIN`: no installed plugin depends on it and the engine's
+catalog did not install it. Take the one `PROJECT PLUGIN`, else the one
+`PLAIN PLUGIN`. If more than one could be the project's, or none, show the
+user the list and ask which plugin to change. If the board has no plugin at
+all, or none of its own, go to step 7. Below, `<plugin>` is the project
+plugin's folder and `<dir>` the folder that holds it (and wf-toolkit, when
+the plugin depends on it). A plugin whose `depends` is empty uses no
+wf-toolkit: the toolkit parts below (family contracts, `config.schema.yaml`,
+toolkit prompts and hooks, `wf plugin sync-lanes`) do not apply to it, and
+step 7 says what does.
 
 Check its repository:
 
@@ -123,9 +137,16 @@ the board's agent CLI.
   `toolkit.config.yaml`, prompt and hook overrides, and project skills.
 - **Seed and source.** `wf plugin new` copied the toolkit's reference
   workflows into the project plugin once. They are the project's files now and
-  do not follow later toolkit releases. Role prompts, partials and hooks the
-  project does not override are read from the toolkit at every install, so
-  they do follow it.
+  do not follow later toolkit releases. `wf plugin status` and `wf doctor`
+  name a seeded workflow that is an untouched copy of an older reference.
+  `wf plugin sync-lanes <plugin> --repo <repo>` shows each such workflow's
+  diff and writes nothing and prints a plan hash; once the person has read
+  it, run it again with `--yes --expect <that hash>` to copy the reference over
+  it in the plugin source (`--yes` without the hash, or a plan that moved since
+  the preview, writes nothing), then commit and reinstall. It never writes a
+  workflow the project edited.
+  Role prompts, partials and hooks the project does not override are read
+  from the toolkit at every install, so they do follow it.
 - **Family contracts.** While a workflow keeps a toolkit family's `name:`
   (`develop`, `minor-develop`, and so on), the toolkit's contract for that
   family applies: required states, transitions and human gates, enforced by
@@ -199,7 +220,12 @@ must not move the task); give each checkpoint `on_approve` and `on_reject`;
 write a prompt for every agent it names. A name no toolkit family uses keeps
 the workflow free of family contracts. A secret the workflow needs is declared
 by name in its `env:` (empty value) and `requires.env`, and the user stores
-the value with `wf secret set <KEY> -w <ws>`.
+the value with `wf secret set <KEY> -w <ws>`. The dashboard's New task picker
+offers only a workflow that declares `intake: {external: true, summary: <one
+paragraph>}`, which also lets an intake router hand work to it. Without it the
+workflow still loads and runs, but New task does not list it
+(`wf workflow check` says so) and its tasks are made with
+`wf task create --workflow <name> -w <ws>`. Ask the user which they want.
 
 ## 4. Expansion rules and traps
 
@@ -313,24 +339,62 @@ Then finish the ladder: `wf assemble --installed <repo>`,
 
 ## 7. Without the shared lanes
 
-For a board with no plugin of its own, or a workflow that should not use
-wf-toolkit. When the board has no plugin yet, `<dir>` does not exist: ask the
-user where the plugins folder should live, and never put it inside `<repo>`.
+For a board with no plugin of its own, a plain plugin step 1 found, or a
+workflow that should not use wf-toolkit. A plain plugin is already there:
+change it in place, as below, with no `wf plugin init`. When the board has no
+plugin yet, `<dir>` does not exist: ask the user where the plugins folder
+should live, and never put it inside `<repo>`.
 
 ```bash
 wf plugin init <name> --output <dir>
 git -C <dir>/<name> init
-git -C <dir>/<name> add -A
-git -C <dir>/<name> commit -m "Scaffold <name>"
+git -C <dir>/<name> add -A -- .
+git -C <dir>/<name> commit -m "Scaffold <name>" -- .
 ```
 
-`wf plugin init` makes no git repository, so make one and commit the scaffold
-before you change anything. Then write each workflow in
+`wf plugin init` writes a starter and prints the commands that run it. The
+starter is `<dir>/<name>/workflows/<name>-starter.yaml`: a task goes from
+`pending` through one AI step (`work`, agent `<name>-worker`) to the
+checkpoint `review`, where a person approves it to `done` or sends it back to
+`pending`. It declares `intake: {external: true}`, so New task offers it, and
+`<dir>/<name>/prompts/<name>-worker.md` is its agent's prompt. `wf plugin init`
+makes no git repository: make one (skip `git init` when `<dir>` is already in
+one) and commit the scaffold before you change anything. Then edit the starter
+into the workflow the user wants, or replace it: write each workflow in
 `<dir>/<name>/workflows/<workflow>.yaml` (lever L5) and a
-`<dir>/<name>/prompts/<agent>.md` for every agent it names. A plugin with no
-`depends:` has no toolkit values to read, so keep its values literal. Take the
-baseline of step 1 (the `wf doctor` files; `wf assemble` of the new plugin
-proves the scaffold), and prove it with the same ladder, `--plugins-dir <dir>`.
+`<dir>/<name>/prompts/<agent>.md` for every agent it names, and delete the
+starter files you do not keep. A plugin with no `depends:` reads no toolkit
+values, but `wf assemble` still expands `{{wf.<key>}}` in its workflows,
+prompts and agents from its own `<dir>/<name>/toolkit.config.yaml`, where any
+key goes, because no schema checks it. Take the baseline of step 1 (the
+`wf doctor` files; `wf assemble` of the new plugin proves the scaffold), and
+prove it with the same ladder, `--plugins-dir <dir>`.
+
+## Reporting an engine bug
+
+Report a bug only when the engine itself is at fault. Report it when:
+
+- a `wf` command ends in a Python traceback;
+- `wf doctor` says a check "itself failed";
+- a documented command or flag does not exist;
+- a shipped reference workflow fails `wf assemble` or `wf workflow check` unmodified;
+- a shipped hook or lane fails on a supported OS while `wf doctor` is clean;
+- a printed fix, applied exactly, does not work.
+
+Do not report it for: a `wf doctor` refusal whose fix works; a provider outage or usage cap; an `ERR_*` in YAML the user wrote; the user's own hooks; network failures. The test: would a fresh install on a supported OS, with correct inputs, hit this?
+
+When it is a real engine bug:
+
+1. Fix what is the user's first (their own YAML, hooks, inputs).
+2. Draft it: `wf report --draft --summary "<one line>" <where> --error-file <file> --json`. `<where>` is where it broke, one of `--task <id>`, `--integration <name>` or `--command "wf ..." --exit-code <n>`; the file holds the error text (at most 8 KB). Add `--repro "<steps>"` when you have them. The summary is at most 300 characters and the repro at most 2,000; a value over its limit is refused, never cut. If `sending.status` is `disabled`, say why (`sending.reason`) and stop.
+3. Show the `markdown` field in full, unabridged.
+4. Ask the consent question below, verbatim:
+
+   > I think this is a bug in the Workflow Engine, not in your setup: *<one line>*. I drafted a report. This is exactly what would be sent, nothing else: *<the `markdown` field, unabridged>*. It has versions, `wf doctor` findings, the failing step and its error, and my description. It does not have your code, your `.env` or your task contents. Secrets, and the paths and names it can recognise, are replaced with markers, but please read it before you answer. Send it to Gnarlysoft? (yes / no / change it)
+
+5. Only "yes" runs `wf report --send <id>` (the `id` from the draft). It prints a pre-filled GitHub link and opens no connection: nothing is sent until the user opens the link and presses Submit on that page. Give them the link, and never say it was reported until they say they submitted it. "change it" makes a new draft with step 2's call, changed as asked. Anything else is no.
+
+Rules: one report per fingerprint per session. No secret or client name in `--summary`. Add `--include-task-body` only when the user asks for it.
 
 ## 8. Hand back
 
