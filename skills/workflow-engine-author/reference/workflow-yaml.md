@@ -91,6 +91,7 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `external: true` | only a hook writes this state (a merge listener writing `merged`, say). Nothing in the workflow may transition into it, and a non-terminal external checkpoint needs `on_approve` / `on_reject` |
 | `arm_on_approve: true` | Approve also arms the task for the loop. Checkpoint with `on_approve` only |
 | `autopilot: false` | opt one checkpoint out of `autopilot` |
+| `scope_review: true` | this gate is a plan review, which an away mandate may answer on a chain its owner opted in. Checkpoint with `on_approve` only, never `external` or `arm_on_approve` |
 
 A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, but a person still owes the last answer.
 
@@ -119,7 +120,9 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | `effect` | the context path this step exists to produce |
 | `uses` | extension actions the step may call |
 | `skippable: true` | lets one task skip the step, with a reason |
+| `skip_to: <state>` | where a task that skips this step lands (one of its `transitions_to`) |
 | `phase` | which stage-bar phase the step counts under |
+| `short` | `true`: the step runs in a quick slot (`WF_EXEC_QUICK_MAX_CONCURRENT`), beside long work; a run the loop put there ends before the first step that is not short and waits for a main slot. A parallel group counts only when every member is short. Default false; needs an engine that parses it (an older engine refuses the key) |
 | `tool_policy` | `read-only`: no bypass flag, file-read tools only; refused on codex (and gemini until measured). A read-only step declares `transitions_to: []`, no rubric, no uses |
 
 A hook entry is `{command, timeout_seconds?}`; an `on_init` entry may also carry `preflight: true`.
@@ -162,7 +165,7 @@ When the engine starts an agent or hook process, values resolve in this order, l
 3. `<board>/.env`
 4. the host environment
 
-`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`.
+`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. An AI step does too, unless the board sets `WF_STEP_ENV=allowlist`: then it gets only the names its lane declares in `env:` or `requires.env`, plus the process basics, proxy settings, its AI sign-in and the engine's own `WF_*` settings. A step's `wf act` reads the board env file itself, so an action keeps the board's keys without a declaration; declare a key for what the agent's own commands need. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`.
 
 ### Models
 

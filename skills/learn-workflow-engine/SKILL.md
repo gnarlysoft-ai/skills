@@ -90,7 +90,7 @@ wf task transition <id> <state> --reason "<why>" -w .workflow   # manual move, a
 wf task set <id> context.<key> <value> -w .workflow  # also branch, repos_touched, blocked_by; --json parses
 wf task findings <id> --file findings.json --summary "<one line>" -w .workflow
 wf task set-backend <id> <step> codex -w .workflow  # one step of one task on another backend
-wf task hold <id> --kind <slug> --reason "<why>" --release "<what clears it>" -w .workflow
+wf task hold <id> --kind <slug> --reason "<why>" --release "<what clears it>" -w .workflow  # Approve refuses while it stands; --force records it and the hold stays
 wf task release <id> -w .workflow
 wf task backlog <id> -w .workflow                   # park it out of the working views; --undo brings it back
 wf task verify <id> --stage <workflow> --reason "<how>" -w .workflow
@@ -129,6 +129,7 @@ wf act <plugin>.<action> --task <id> -w .workflow   # run an extension action
 wf agent probe --backend codex                      # one short prompt through that CLI
 wf agent check -w .workflow --wait                  # ask the running loop to check each CLI's sign-in
 wf agent models -w .workflow                        # model choices per backend
+wf eval --model board --model <backend>:<model> --json -w .workflow   # compare models on the board's own finished tasks
 ```
 
 **`wf loop` runs only ARMED tasks.** A task is armed when its context carries both `autonomous` and `chain_started_at` (always written together). `wf task create` leaves a task unarmed, so the loop skips it and `integrations/loop.json` lists it under `skipped` as `unarmed`. Arm a task with `wf task start <id>`, a whole chain with `wf cycle arm <cycle-id>`, from the dashboard, or by approving a checkpoint that declares `arm_on_approve: true`. `wf exec` and `wf run` do not check arming.
@@ -137,7 +138,9 @@ wf agent models -w .workflow                        # model choices per backend
 
 **`wf exec` runs until the next checkpoint, wait or terminal state**, not necessarily to the end. It exits **2** with a `STALLED:` banner when the task is waiting, which is "not run, not a failure, try again later".
 
-**`wf queue` sets the order queued tasks run in.** `wf queue move <id> --first` (or `--to N`, `--before <id>`, `--after <id>`, `--last`) puts an armed task in the board's queue order; `wf queue list --json` shows the order with each task's status and wait; `wf queue remove <id>` and `wf queue clear` take tasks out. Listed tasks run before the board's own order, behind any task that is stalled or waiting on a dependency, and they pass the weekly budget line. `wf task start` and the dashboard's Put first put a task at the top and mark it `context.focus`, which its children carry (`wf queue` itself never touches `focus`). The order is a board file, so reordering is safe while a step runs; a finished, cancelled or unarmed task leaves it on its own.
+**`wf queue` sets the order queued tasks run in.** `wf queue move <id> --first` (or `--to N`, `--before <id>`, `--after <id>`, `--last`) puts an armed task in the board's queue order (`--add <id>`, repeated, first appends each named task not listed yet, in the same write); `wf queue list --json` shows the order with each task's status and wait; `wf queue remove <id>` and `wf queue clear` take tasks out. Listed tasks run before the board's own order, behind any task that is stalled or waiting on a dependency, and they pass the weekly budget line. `wf task start` and the dashboard's Put first put a task at the top and mark it `context.focus`, which its children carry (`wf queue` itself never touches `focus`). The order is a board file, so reordering is safe while a step runs; a finished, cancelled or unarmed task leaves it on its own.
+
+**Before switching a lane's model** (`WF_MODEL_OVERRIDES`), measure it. `wf agent probe` only proves the CLI answers. Set a golden set of the lane's finished tasks (`wf settings set WF_EVAL_GOLDEN_SET '{"<lane>": ["<task id>"]}' -w .workflow`), then run `wf eval --model board --model <candidate> --json -w .workflow`. It replays each task on a throwaway board once per model and reports, per run and per model, good ends, tries, review findings, tokens and time. Each replay is a full agent run, so `wf eval --dry-run` first shows what it would spend. The last report is saved to `.workflow/evals/last.json`.
 
 ---
 
@@ -176,7 +179,7 @@ wf dashboard -w .workflow                # http://127.0.0.1:8787; --port to chan
 The dashboard also serves a versioned API for other programs at `/api/v1`. `<url>/api/v1/` and `<url>/api/v1/contract.md` (`<url>` is the dashboard's address) explain it with no key.
 
 - **Apps.** `wf app invite <app-name> --scopes read -w .workflow` makes a one-use pairing code (`--scopes read,act` to act, under the board's automation rules). `wf app list -w .workflow` lists the paired apps, and `wf app remove <app-name> -w .workflow` cuts one off.
-- **MCP.** `wf mcp serve -w .workflow` is MCP for an AI client on this machine (`claude mcp add board -- wf mcp serve -w <workspace>`). Remote clients use `<url>/api/v1/mcp` with a key.
+- **MCP.** `wf mcp serve -w .workflow` is MCP for an AI client on this machine. The board pass registers it at user scope with each AI CLI the lanes run (Claude Code, Codex, Gemini CLI), as `board`; the contract's "Local MCP" has each CLI's command. Remote clients use `<url>/api/v1/mcp` with a key.
 - **Events.** `GET /api/v1/events` streams them. For webhooks: `wf webhook add <url> -w .workflow`, `wf webhook list -w .workflow`, `wf webhook test <id> -w .workflow` and `wf webhook deliveries -w .workflow`.
 
 When someone wants their own app, script, service or AI tool to read the board, answer its gates or hear its events, use the `wfe-integrate` skill. Code that must run inside the board is an extension (`workflow-engine-author`).
@@ -297,7 +300,7 @@ my-plugin/
 **Three ways to start one:**
 
 - `wf plugin new <name> --toolkit wf-toolkit` — a project plugin on top of a shared toolkit: it clones the toolkit's reference workflows and writes a `toolkit.config.yaml` from the toolkit's config schema. This is how most production boards are built: the toolkit ships the mechanism, the project plugin ships the values.
-- `wf plugin init <name>` — an empty plugin.
+- `wf plugin init <name>` — a plugin of your own, no toolkit: `plugin.yaml` and a starter workflow `<name>-starter` (one AI step, then a person approves at `review`) with its prompt. It prints the commands that commit, install and run it.
 - `wf plugin init --extension <name> -o <dir>` — a working extension: a poller, a read action, a connection, settings, a test.
 
 `wf plugin list` shows the plugins bundled with the engine, including a small demo.
@@ -324,7 +327,9 @@ my-plugin/
 - **Connections** carry credentials and a `verify` probe.
 - **Actions** are commands an extension declares, each a `read` or a `write`. Run one with `wf act <plugin>.<action> --task <id> --<arg> <value> -w .workflow`. A step may call a write action only when its `uses:` names it. Every write is recorded in the task's action ledger, and the dashboard shows it.
 
-**Dry runs.** `wf integration run <name> --dry-run -w .workflow` and `wf act <plugin>.<action> --task <id> --dry-run -w .workflow` run against a throwaway copy of the board with `WF_DRY_RUN=1` and print, as JSON, what would change. The extension must honour it: when `WF_DRY_RUN` is `1`, skip every external write and print one `{"would": "<verb>", "target": "<what>", "detail": {...}}` line per skipped write. The report lists those lines with `"source": "extension"`, and every file the run changed in the board copy with `"source": "workspace"`. Only entries that declare `dry_run: true` are dry-run (a read action always runs), and `wf integration lint` warns about a writer that never reads `WF_DRY_RUN`. A dry run takes no lock, so it is safe beside a running loop.
+**Dry runs.** `wf integration run <name> --dry-run -w .workflow` and `wf act <plugin>.<action> --task <id> --dry-run -w .workflow` run against a throwaway copy of the board with `WF_DRY_RUN=1` and print, as JSON, what would change. The extension must honour it: when `WF_DRY_RUN` is `1`, skip every external write and print one `{"would": "<verb>", "target": "<what>", "detail": {...}}` line per skipped write. The report lists those lines with `"source": "extension"`, and every file the run changed in the board copy with `"source": "workspace"`. Only entries that declare `dry_run: true` are dry-run (a read action always runs), and `wf integration lint` warns about a writer that never reads `WF_DRY_RUN`. A dry run takes no lock, so it is safe beside a running loop. The copy leaves out `logs`, `artifacts`, `bundles` and each task's checkout (`bundles-worktrees`, `worktrees`), so an extension must not expect them under `WF_WORKSPACE`; a file an action takes as an argument still reaches it. A copy too big for the temp folder's disk is refused before it starts: free some space or set `TMPDIR` to a larger disk.
+
+**Testing an extension.** `wf_sdk.testing`, in the developer kit, gives pytest a `wf_board` fixture: a throwaway board that never touches the real one. `wf_board.install(<extension dir>)` installs the extension, `wf_board.run_poller(<name>, env=...)` runs the poller through `wf integration run <name> --now --json` and returns its status and card, and `wf_board.run_hook(...)` runs a step hook with a real hook input. The scaffold's `tests/` already use it.
 
 ---
 
@@ -354,7 +359,7 @@ Check in this order. Start with `wf task show <id> -w .workflow`, `wf doctor -w 
 4. **Board paused?** `paused-integrations.json` lists the dispatch pause under one of `loop`, `loop-kill-switch`, `loop-usage-limit` or `autonomous-drain`. `wf resume -w .workflow` lifts them. A maintenance window shows in `wf maintenance status`.
 5. **Breaker held?** `.dispatch-breaker.json` says `held` or `probing` when the AI backend kept failing; it lifts by itself after a trial dispatch succeeds. The dashboard's health endpoint (`/api/health`) reports it.
 6. **Blocked behind another task?** `wf doctor` rows `blocked_on_failed` (a predecessor failed) and `dangling_blocked_by` (an entry names no task).
-7. **Waiting?** `context.stalled_on` and `stalled_reason`. Hook holders show in `wf doctor`'s `locks` row, and `on_init` waits that never change in `oninit_deferrals`.
+7. **Waiting?** `context.stalled_on` and `stalled_reason`. Hook holders show in `wf doctor`'s `locks` row, and `on_init` waits that never change in `oninit_deferrals`. A step that fails the same way on every dispatch (its last 3 attempts across run logs) shows in `step_failure_streaks`.
 8. **No step applies at its state?** Every step there has a falsy `condition` (or a `context.skip_steps` entry). After one dispatch prints `No step ran`, the loop skips it as `no-step-applies`; `wf doctor`'s `no_step_applies` row names the task, the step and the key. Write the key (`wf task set <id> context.<key> true --json`) to let the step run, or move the task with `wf task transition <id> <state>`.
 9. **State not in its workflow?** The loop skips it as `undeclared-state`, and `wf plugin status` counts tasks left in states a plugin update removed. Fix with `wf task transition <id> <declared-state> --reason "<why>"`.
 10. **Setup failing?** An `on_init` failure fails the task (`context.workflow_failed_reason`) and the loop holds all dispatch for 20 cycles.
@@ -480,6 +485,32 @@ You are a senior developer on this project.
 - The engine is a Python package (`workflow_engine`). When this guide and the code disagree, the code is right, and this guide is out of date.
 
 ---
+
+## Reporting an engine bug
+
+Report a bug only when the engine itself is at fault. Report it when:
+
+- a `wf` command ends in a Python traceback;
+- `wf doctor` says a check "itself failed";
+- a documented command or flag does not exist;
+- a shipped reference workflow fails `wf assemble` or `wf workflow check` unmodified;
+- a shipped hook or lane fails on a supported OS while `wf doctor` is clean;
+- a printed fix, applied exactly, does not work.
+
+Do not report it for: a `wf doctor` refusal whose fix works; a provider outage or usage cap; an `ERR_*` in YAML the user wrote; the user's own hooks; network failures. The test: would a fresh install on a supported OS, with correct inputs, hit this?
+
+When it is a real engine bug:
+
+1. Fix what is the user's first (their own YAML, hooks, inputs).
+2. Draft it: `wf report --draft --summary "<one line>" <where> --error-file <file> --json`. `<where>` is where it broke, one of `--task <id>`, `--integration <name>` or `--command "wf ..." --exit-code <n>`; the file holds the error text (at most 8 KB). Add `--repro "<steps>"` when you have them. The summary is at most 300 characters and the repro at most 2,000; a value over its limit is refused, never cut. If `sending.status` is `disabled`, say why (`sending.reason`) and stop.
+3. Show the `markdown` field in full, unabridged.
+4. Ask the consent question below, verbatim:
+
+   > I think this is a bug in the Workflow Engine, not in your setup: *<one line>*. I drafted a report. This is exactly what would be sent, nothing else: *<the `markdown` field, unabridged>*. It has versions, `wf doctor` findings, the failing step and its error, and my description. It does not have your code, your `.env` or your task contents. Secrets, and the paths and names it can recognise, are replaced with markers, but please read it before you answer. Send it to Gnarlysoft? (yes / no / change it)
+
+5. Only "yes" runs `wf report --send <id>` (the `id` from the draft). It prints a pre-filled GitHub link and opens no connection: nothing is sent until the user opens the link and presses Submit on that page. Give them the link, and never say it was reported until they say they submitted it. "change it" makes a new draft with step 2's call, changed as asked. Anything else is no.
+
+Rules: one report per fingerprint per session. No secret or client name in `--summary`. Add `--include-task-body` only when the user asks for it.
 
 ## Final instruction
 
