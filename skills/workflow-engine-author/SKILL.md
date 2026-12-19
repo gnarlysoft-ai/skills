@@ -22,6 +22,7 @@ Beside this file:
 
 - [reference/workflow-yaml.md](reference/workflow-yaml.md): every workflow, state and step field, prerequisites (`requires`) and hooks.
 - [reference/patterns.md](reference/patterns.md): the four composition patterns.
+- [reference/recipes.md](reference/recipes.md): a tested plugin without wf-toolkit: a worktree per task, a plan memo, a test gate, review findings and a PR, each built on `wf_sdk`.
 - [reference/toolkit-consumer.md](reference/toolkit-consumer.md): a project plugin on top of wf-toolkit, in depth (levers, expansion, config and secrets, QA setup).
 
 To run or debug a board, use the `learn-workflow-engine` skill. To install the
@@ -147,6 +148,18 @@ the board's agent CLI.
   workflow the project edited.
   Role prompts, partials and hooks the project does not override are read
   from the toolkit at every install, so they do follow it.
+- **A new project plugin from a starter.** A toolkit starter makes the project
+  plugin for one kind of product: it picks the lanes and skills, fixes what
+  every such product shares, and leaves blanks for what only the project
+  knows. Use wf-toolkit's `web-app` starter for a web app that QA drives in a
+  browser on its own dev server: QA tests each change on its branch before
+  the merge, puts its result and proof videos on the pull request, and a
+  person merges. Run `wf plugin new <name> --plugins-dir <dir> --starter
+  web-app` once with no values: it names every blank with its usage, writes
+  nothing and exits 1. Then run it again with `--set <blank>=<value>` for
+  each, or `--answers <file>`. Its `NEXT-STEPS.md` lists the board settings
+  to set after the install. An engine without `--starter`, or a toolkit with
+  no `reference/starters/`, is too old: use plain `wf plugin new` instead.
 - **Family contracts.** While a workflow keeps a toolkit family's `name:`
   (`develop`, `minor-develop`, and so on), the toolkit's contract for that
   family applies: required states, transitions and human gates, enforced by
@@ -222,7 +235,10 @@ the workflow free of family contracts. A secret the workflow needs is declared
 by name in its `env:` (empty value) and `requires.env`, and the user stores
 the value with `wf secret set <KEY> -w <ws>`. The dashboard's New task picker
 offers only a workflow that declares `intake: {external: true, summary: <one
-paragraph>}`, which also lets an intake router hand work to it. Without it the
+paragraph>}`, which also lets an intake router hand work to it. On a board
+with no intake router it is also where a task from the Board API, the board's
+MCP server or Worky lands, unarmed, until someone starts it (`wf doctor`'s
+`intake_routers` row). Without it the
 workflow still loads and runs, but New task does not list it
 (`wf workflow check` says so) and its tasks are made with
 `wf task create --workflow <name> -w <ws>`. Ask the user which they want.
@@ -363,12 +379,50 @@ one) and commit the scaffold before you change anything. Then edit the starter
 into the workflow the user wants, or replace it: write each workflow in
 `<dir>/<name>/workflows/<workflow>.yaml` (lever L5) and a
 `<dir>/<name>/prompts/<agent>.md` for every agent it names, and delete the
-starter files you do not keep. A plugin with no `depends:` reads no toolkit
+starter files you do not keep.
+
+A step runs in the task's `context.worktree_path` when a hook wrote one, and
+in `<repo>` itself, the main checkout, when none did: the engine makes no
+worktree. So a workflow without a worktree hook has its AI change the main
+checkout, and tasks that run at the same time change the same files. The
+starter has one: `<dir>/<name>/hooks/<name>-worktree.py` makes
+`<repo>-worktrees/<task id>` on the branch `wf/<task id>` at `on_init`,
+writes its path, and at `on_terminal` removes the folder and keeps the
+branch. Keep it, and wire it into every workflow you write, as the starter
+does:
+
+```yaml
+hooks:
+  on_init:
+    - command: python3 "$WF_REPO_DIR/.workflow/hooks/<name>-worktree.py" add
+      timeout_seconds: 300
+  on_terminal:
+    - command: python3 "$WF_REPO_DIR/.workflow/hooks/<name>-worktree.py" remove
+```
+
+Leave it out only when the user wants the steps to work in the main checkout.
+A plugin with no `depends:` reads no toolkit
 values, but `wf assemble` still expands `{{wf.<key>}}` in its workflows,
 prompts and agents from its own `<dir>/<name>/toolkit.config.yaml`, where any
 key goes, because no schema checks it. Take the baseline of step 1 (the
 `wf doctor` files; `wf assemble` of the new plugin proves the scaffold), and
 prove it with the same ladder, `--plugins-dir <dir>`.
+
+**What to build from.** [reference/recipes.md](reference/recipes.md) is one
+tested plugin holding what the shared lanes would otherwise give: a worktree
+per task, a plan memo with questions for a person, a test gate, review
+findings and a PR, each a short hook on `wf_sdk`. Copy the parts the user asks
+for. For a larger example, read the `fullstack-dev` plugin the engine ships
+(plan, build, a review on a second backend, hooks that check each step's
+contract). Its folder:
+
+```bash
+find "$(dirname "$(dirname "$(wf --sdk-path)")")" -path '*/plugins/fullstack-dev/plugin.yaml'
+```
+
+`wf plugin list` lists only the plugins the engine ships, so it shows
+`fullstack-dev` and never wf-toolkit, which comes from the plugins repository.
+What a board has installed is `wf plugin status --repo <repo>`.
 
 ## Reporting an engine bug
 

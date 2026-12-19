@@ -43,7 +43,7 @@ A stable field is renamed or removed in three steps:
   "did you mean" when a listed field is close.
 - `wf plugin install` prints the same report as warnings, then installs.
 - At load, these blocks refuse a field they do not list, so the manifest does
-  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `ai_accounts`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
+  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `ai_accounts`, `capacity`, `capacity.carries`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
 
 ## Fields
 
@@ -165,6 +165,17 @@ A stable field is renamed or removed in three steps:
 | `ai_accounts.list` | string | yes | stable | The command that prints the accounts it can sign in, by name. |
 | `ai_accounts.env` | string | yes | stable | The command that prints one account's sign-in for one step. Exit 3 says this account is signed out (unknown, or its sign-in is missing or unusable), as does an answer naming another account or giving no sign-in; that holds its steps until a check passes. Any other exit, a timeout, or an empty or malformed answer is a failed check, which never holds: the step stops and the account is not marked signed out. |
 | `ai_accounts.timeout_seconds` | integer |  | stable | How long one answer may take, 1 to 60. Defaults to 10. |
+| `capacity` | mapping |  | stable | A capacity provider: machines the engine starts and stops as this board's workers. `list` prints the machines it runs for this board, `up` starts one that joins as the worker the engine names, `down` stops one. Each command reads one JSON object on stdin and prints one. Run only by the engine; never an action. At most one installed extension may declare it. |
+| `capacity.label` | string | yes | stable | What the provider is called on screen, 1 to 40 characters. |
+| `capacity.list` | string | yes | stable | The command that prints the machines it runs for this board: `{"machines": [{"id", "worker", "state", "cost_per_hour", "started_at"}]}`. A row that breaks a rule is dropped and counted. |
+| `capacity.up` | string | yes | stable | The command that starts one machine. Stdin is `{"worker", "invite": {"code", "expires_at", "gate_url"}, "backends"}`; it prints `{"machine": {"id", "worker", "cost_per_hour"}}`, taken only when `worker` is the name sent. The invite code is a one-use credential that reaches it on stdin only; never log or print it. |
+| `capacity.down` | string | yes | stable | The command that stops one machine. Stdin is `{"machine": <id>}`; it prints `{"machine": {"id"}}`, taken only when the id is the one asked for. |
+| `capacity.timeout_seconds` | integer |  | stable | How long one answer may take, 1 to 300. Defaults to 60. A non-zero exit, a timeout, or an empty or malformed answer is a refusal. |
+| `capacity.carries` | mapping |  | stable | What the machines `up` starts carry. The scale-up rule starts a machine only for a task whose tools, env names, Harness items and proven sandboxes it lists. Left out, the engine takes what its worker boot recipe (`deploy/wf-worker.cloud-init.yaml`) installs for the board. |
+| `capacity.carries.tools` | list of string |  | stable | Commands on the machine's PATH (`git`, `gh`, `claude`), the names a lane's `requires.tools` gives. |
+| `capacity.carries.env` | list of string |  | stable | Names of the environment variables its steps see, the names a lane's `requires.env` gives. Names only, never a value. |
+| `capacity.carries.harness` | list of string |  | stable | Harness items it has ready, by id: `mcp:<name>`, `skill:<name>`, `plugin:<name>`. |
+| `capacity.carries.sandbox` | list of string |  | stable | The backends (`claude`, `codex`, `gemini`) whose sandbox is proven on it, for a lane that runs a step sandboxed. |
 | `requires` | mapping |  | stable | What must already be installed before this extension installs. |
 | `requires.workflows` | list of string |  | stable | Workflow names that must already be installed. |
 | `installs` | mapping of name to mapping |  | stable | How to install each item a lane declares (a tool, a CLI plugin, an MCP server, a skill), by item name: one recipe per name. A machine takes the first `system` route whose package manager it has (apt, then dnf, then brew), else the `user` steps, else the item is named with the recipe's `fix`. Two installed extensions with different recipes for one name: it is not installed. A malformed recipe refuses the manifest at load. |

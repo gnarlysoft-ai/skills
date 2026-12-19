@@ -69,15 +69,19 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `env` | | env values for agent and hook processes (see *Env*) |
 | `requires` | | prerequisites (see *Prerequisites*) |
 | `states` | | the vocabulary. Without it the workflow runs its steps in order and checks no states |
-| `steps` | required | the steps |
+| `steps` | required | the steps. The key must be present; the list may be empty (`steps: []`) when `states:` is declared and every non-terminal state is a checkpoint |
 | `hooks` | | lifecycle hooks (see *Hooks*) |
 | `on_unblock_state` | `initial_state` | where a released `blocked_by` task goes when nothing could move it from where it sits |
 | `render` | | dashboard artifact panels |
 | `phases` | | the dashboard's stage-bar segments. Display only |
 | `proven_backends` | | backends this workflow is proven on. A step routed elsewhere is held |
 | `autopilot` | | the loop answers this workflow's checkpoints itself (see below) |
+| `mcp` | | the MCP servers this workflow's steps may reach, on top of the board's `WF_MCP_ALLOW` (see *`mcp`*) |
 | `reactive` | `false` | this workflow reacts to another task's work (a CI fix, a rebase); the dashboard shows its tasks inside the work they serve |
 | `intake` | | marks a lane that receives intake items, or an intake router |
+| `budget` | | token spend caps, `{task: N, chain: N}` (see *`budget`*) |
+| `linked_start` | | lets a person start this workflow on a finished task, as a new linked task (see *`linked_start`*) |
+| `design_first` | | lets a person ask for a task's screens to be designed first (see *`design_first`*) |
 
 ### State fields
 
@@ -86,12 +90,15 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `name` | any string; the engine has no built-in states |
 | `checkpoint: true` | the engine stops; a person answers with `wf approve` or the dashboard |
 | `on_approve` / `on_reject` | where Approve and Reject send the task. Without them the dashboard guesses the next / previous state, which is wrong for loops: declare them |
+| `on_answer` | extra answers beside Approve and Reject, `{<answer id>: <state>}` (see *`on_answer`*) |
 | `terminal: true` | the workflow ends here |
 | `blocked: true` | a task parks here while its `blocked_by` dependencies are unresolved |
 | `external: true` | only a hook writes this state (a merge listener writing `merged`, say). Nothing in the workflow may transition into it, and a non-terminal external checkpoint needs `on_approve` / `on_reject` |
 | `arm_on_approve: true` | Approve also arms the task for the loop. Checkpoint with `on_approve` only |
 | `autopilot: false` | opt one checkpoint out of `autopilot` |
 | `scope_review: true` | this gate is a plan review, which an away mandate may answer on a chain its owner opted in. Checkpoint with `on_approve` only, never `external` or `arm_on_approve` |
+| `answered_by` | who may answer this checkpoint: `person`, or a list such as `[person:ana, app:desk-bot]` (see below). Checkpoint only |
+| `proof: passkey` | each answer also needs the person's passkey (see *`proof`*). Checkpoint with a people-only `answered_by`, `on_approve` and `on_reject` only |
 
 A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, but a person still owes the last answer.
 
@@ -100,7 +107,7 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | Field | Meaning |
 |---|---|
 | `name` | unique within the workflow |
-| `agent` | prompt template name. A step instead names `runs_workflow` or a handoff |
+| `agent` | prompt template name. A step instead names `runs_workflow` or a handoff. `command` is an older spelling of `agent` |
 | `transitions_to` | **required**. The states this step may move the task into. `[]` = must not move it |
 | `trigger` | the state that fires this step. Without it, steps run in file order |
 | `backend` | `claude` (default), `codex`, `gemini`, `claude-local`. A typo fails the load |
@@ -112,17 +119,20 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | `condition` | context key. Falsy: the step does not apply and is passed over |
 | `guard` | context key. Falsy: the task WAITS here, re-checked on every dispatch |
 | `timeout_seconds` | default 1800 |
-| `cwd: main` | run at the repo root instead of the task's worktree |
+| `cwd` | where the step runs. Unset: the task's `context.worktree_path` when a hook wrote one, else the repo root (the main checkout); the engine makes no worktree itself. `main`: the repo root. `worktree`: `context.worktree_path`, and the step fails when none is set. Any other value: a path, relative to the repo root |
 | `env` | step-level env, over the workflow's |
-| `hooks.pre` / `hooks.post` | step hooks |
+| `hooks.pre` / `hooks.post` | step hooks: `hooks: {pre: [...], post: [...]}` |
 | `rubric` | success criteria the agent must report as passed |
 | `runs_workflow` + `mode` | run another workflow instead of an agent (`flip` or `spawn`) |
+| `handoff_workflow` / `handoff_workflow_from` | move the task to another workflow for good, instead of an agent (see *Handoffs*) |
+| `sandbox` | `workspace`: the agent runs inside its CLI's own sandbox; `off` or absent: it does not (see *`sandbox`*) |
 | `effect` | the context path this step exists to produce |
 | `uses` | extension actions the step may call |
 | `skippable: true` | lets one task skip the step, with a reason |
 | `skip_to: <state>` | where a task that skips this step lands (one of its `transitions_to`) |
 | `phase` | which stage-bar phase the step counts under |
 | `short` | `true`: the step runs in a quick slot (`WF_EXEC_QUICK_MAX_CONCURRENT`), beside long work; a run the loop put there ends before the first step that is not short and waits for a main slot. A parallel group counts only when every member is short. Default false; needs an engine that parses it (an older engine refuses the key) |
+| `mcp` | this step's own MCP servers, instead of the workflow's `mcp:` (see *`mcp`*) |
 | `tool_policy` | `read-only`: no bypass flag, file-read tools only; refused on codex (and gemini until measured). A read-only step declares `transitions_to: []`, no rubric, no uses |
 
 A hook entry is `{command, timeout_seconds?}`; an `on_init` entry may also carry `preflight: true`.
@@ -227,7 +237,7 @@ render:
       - {from: context.commit_sha, label: Commit}
 ```
 
-Nine types: `link`, `markdown`, `kvp`, `findings`, `image`, `video`, `diff`, `json`, `child_tasks`. Without a `render:` block the dashboard shows `context.pr_url`, `context.pr_urls` (one link per repo), `context.task_url`, `context.tunnel_url` and `description` when present.
+Nine types: `link`, `markdown`, `kvp`, `findings`, `image`, `video`, `diff`, `json`, `child_tasks`. A `markdown` or `json` panel may say `collapsible: true`. Without a `render:` block the dashboard shows `context.pr_url`, `context.pr_urls` (one link per repo), `context.task_url`, `context.tunnel_url` and `description` when present.
 
 ### Sub-workflows (`runs_workflow` and `mode`)
 
@@ -242,7 +252,7 @@ A chain past `max_cycle_depth` hand-offs parks with a `HUMAN-DECISION-cycle-dept
 
 - `autopilot: true` — each loop cycle approves this workflow's parked checkpoints that are armed (or whose Approve arms them), taking the memo's recommendation for each open question. It holds instead of approving when a question has no recommendation, a PR in `context.pr_urls` is still open, or a step is running. It never merges.
 - `intake:` — `external: true` marks a lane that can receive intake items (it needs a `summary`); `router: true` marks a router that reviews an item and hands it to a lane.
-- `uses:` — the extension actions a step may call, as `<plugin>.<action>`; `{action: ..., required: true}` makes the step wait while that action is unavailable.
+- `uses:` — the extension actions a step may call, as `<plugin>.<action>`; `{action: ..., required: true}` makes the step wait while that action is unavailable, and `{action: ..., for: hooks}` grants it to the step's own pre-/post-step hooks only (the agent's call is refused and its prompt leaves the action out; an engine older than the key refuses it at load, so raise the lane's engine floor).
 
 ## Field details for authors
 
@@ -300,6 +310,143 @@ open, a dependency is unresolved, a step is running, or the state says
 armed checkpoint of that workflow on the next cycle. It is a live-behaviour
 switch: change it only when the user asks for exactly that.
 
+### `answered_by`
+
+By default anyone the board lets act may answer a checkpoint: a person on the
+dashboard or with `wf approve`, and any Board API or MCP key with `act`.
+`answered_by` narrows that to a list. Each entry names who answers, and
+through which door:
+
+| Entry | Who may answer |
+|---|---|
+| `person` | any person on the board's users list (`wf user add`), answering on the dashboard with their own sign-in |
+| `person:<name>` | that person, answering on the dashboard with their own sign-in |
+| `app:<name>` | that paired app, through the Board API or MCP (`app:mcp-local` is `wf mcp serve`) |
+| `cli:<login>` | `wf approve` (or `wf task gate-action`) run as that login on the board's machine |
+| `operator` | the board's shared token (`WF_DASHBOARD_TOKEN`), and a dashboard with nobody set up |
+
+```yaml
+  - name: needs-ana
+    checkpoint: true
+    on_approve: done
+    on_reject: pending
+    answered_by: [person:ana, app:desk-bot]
+```
+
+Everyone else is refused: the Board API and MCP with `needs_person`, the
+dashboard with a 403, `wf approve` with an error, and `--force` does not go
+past it. History's `by` already names who answered (`ana`, `app:<name>`,
+`cli:<login>`, `operator`). The rules that decide the edges:
+
+- **`person` means a person's own sign-in on the dashboard, not proof of a
+  human.** The engine proves which sign-in answered, and through which door:
+  history records `by` (the person) and `door` (`dashboard`, `api` or `cli`).
+  It cannot tell a click from a script. A person's own key, sent as a Bearer
+  header to the dashboard's routes, or their tailnet login, is that person
+  there, so **a program holding a person's own key acts as that person**.
+  Keep the key out of programs you do not trust with the gate, or list the
+  app's own key (`app:<name>`) and nobody else's.
+- **A personal key through the Board API matches no entry**, not even
+  `person:<name>`. That is a rule about the door, not a proof: an API caller
+  is a program, and a person answers on the dashboard. The shared token names
+  no person, so `person` does not cover it; list `operator` to allow it. A
+  board that wants a `person` gate answered on its dashboard needs its people
+  set up with `wf user add`.
+- **The shell is its own entry.** `wf approve` records `cli:<login>`, and any
+  program on the machine can run it, so only a `cli:<login>` entry lets it
+  answer.
+- **An answer is a move onto the gate's own targets** (`on_approve`,
+  `on_reject`, `on_answer`), by whichever route sends it: the dashboard's
+  transition, a router's route review and reconciliation review, `wf approve`
+  or the Board API. The dashboard's manual move to any other state stays the
+  escape hatch and is not checked: anyone who may act on the dashboard can make
+  it (unless the gate also asks for `proof: passkey`, below). Neither is `wf task transition` or an edit of the task file, and whoever
+  can do those owns the board's machine.
+- **The engine never answers it.** The autopilot holds it (`answered-by`), and
+  so do an away mandate, a routine, an orchestrator card, the Since-you-left
+  answer line, Apply when and the trusted-intake release
+  (`WF_INTAKE_AUTO_APPROVE`). A router's own `route-review` and
+  `reconciliation-review` may declare `answered_by` like any checkpoint, and a
+  routine's confirm-route and an orchestrator card's route are held there too.
+- **Its questions too.** A Board API ruling at such a gate needs the same list.
+
+It cannot be combined with `autopilot: true` or `scope_review: true`, and an
+entry the engine cannot match fails the load.
+
+### `proof`
+
+`answered_by` proves which sign-in answered. `proof: passkey` also asks the
+person to confirm that one answer with their passkey (the fingerprint, face or
+PIN prompt of their own device), so a program holding their key cannot give the
+gate's answers for them:
+
+```yaml
+  - name: release-review
+    checkpoint: true
+    on_approve: publishing
+    on_reject: building
+    answered_by: person:ana
+    proof: passkey
+```
+
+The workflow loads only when `answered_by` lists people only (`person`,
+`person:<name>`) and both `on_approve` and `on_reject` are declared. Otherwise
+the load fails and says why.
+
+The confirmation needs the device to check who is there: the board asks for user
+verification, and a touch alone is refused, both when the passkey is added and
+when it confirms an answer.
+
+- **Setting it up.** Each person adds a passkey in Settings → Your passkeys,
+  with a code from `wf user passkey <name>`, on the board's HTTPS address or on
+  `localhost`. A passkey works only at the address it was made on.
+- **Which answers take it.** Every answer on the task page: Approve, Send back
+  (the quiet "Send back with a note" link too), a hold's own `actions:` and
+  fixes, the four answers of a QA sign-off, and an intake router's route and
+  reconciliation reviews. Each opens a dialog whose button says "with passkey".
+  A QA sign-off is then sent at once, with no 10-second Undo, and the route
+  review's dialog asks for the workflow.
+- **What it covers.** The person presses the answer on the dashboard and
+  confirms on the device. That confirmation is good for that person, that task,
+  this stay at the gate, that exact answer, its note and every question answer
+  it records. It works once, within two minutes, and is kept only as a hash in
+  the dashboard's memory, so after a restart the person confirms again.
+- **Every other door is refused,** with nothing changed: "Only ana can answer
+  this, on the dashboard, with a passkey." That is the Board API and MCP with
+  any key, `wf approve` (`--force` too), `wf task gate-action`, the shared
+  token, the dashboard's classic view (which links to the task page), a
+  routine (its Undo too), an Orchestrator card, and the engine itself (the
+  autopilot, an away mandate, the trusted-intake approve).
+- **Another app carries a person's answer only by opening the task page**
+  (`/runs/<task id>` on the dashboard). The passkey works only at the board's
+  own address, so no app can collect the confirmation or pass it on.
+- **History** records `proof: passkey` on the answer, beside `by` and `door`.
+- **Every other move off the gate takes the passkey too,** wherever it goes,
+  while the task sits at the gate. A hold's action or fix that leads to a state
+  that is none of the gate's answers opens the same dialog.
+- **So does a move that skips the gate:** a person's manual move from before it
+  straight to a state beyond it, confirmed in the task page's Move dialog. Beyond
+  means a state the gate's answers lead to and the work reaches no other way
+  from the workflow's start; a failed end never is. Once the task was approved
+  the gate is passed and moves are free ("Try again" after a failure, say),
+  until work goes back before the gate or is sent back for rework. A move past
+  two such gates takes someone both list. Before the gate, a hold's action or
+  fix that leads past it is refused: point it at a state before the gate, or
+  have the person use Move.
+- **Two ways past it stay, for whoever holds the board.** The board's shared
+  token can move the task on the dashboard to a state that is not one of the
+  gate's answers, and `wf task transition` can move it anywhere. History records
+  `forced: true` on that move, with who made it (`by`: `operator`,
+  `cli:<login>`, or `engine` for a step, hook or poller) and the `door`, and has
+  no `proof: passkey` for the gate. On a dashboard that asks for no key, every
+  request counts as the shared token.
+- **What it does not prove:** that the person read the work; that nobody forced
+  the task off the gate or past it (read history for `forced`); that no step,
+  hook or poller of the workflow took it past the gate (none is asked);
+  anything against someone with a shell on the board's machine, who can edit the
+  task file, the workflow or the passkey store; or that the passkey sits in
+  hardware, since a password manager can hold one too.
+
 ### `intake`
 
 - `intake: {external: true, summary: <one paragraph>}` marks a lane intake can
@@ -338,6 +485,124 @@ load (`ERR_UNKNOWN_PHASE`), and so does an id listed twice
   `max_cycle_depth` (default 6) caps hand-offs at run time, after which the
   chain parks for a person.
 
+### `budget`: a spend cap
+
+```yaml
+budget:
+  task: 40000000     # tokens one task may spend
+  chain: 120000000   # tokens a task and every task spawned from it may spend together
+```
+
+Whole numbers of tokens (input, output and cache, summed over every step the task ran), never money. Before each step the engine adds up what the task, and its chain, already spent; at or over a cap the task parks for a person instead of running the step, and nothing is cut off mid-step. Releasing it (`wf task release <id> -w <ws>`, or the dashboard) allows one more step. Without `budget:` the board's `WF_SPEND_CAP_TASK_TOKENS` and `WF_SPEND_CAP_CHAIN_TOKENS` settings answer, and unset means no cap.
+
+### `linked_start`: start on a finished task
+
+A workflow with `linked_start:` can be started on a task that already finished, as a new task linked to it, for example a security check of work that merged. The finished task's file is never written. A person starts it from that task on the dashboard, or with `wf task derive --from <id> --workflow <name> -w <ws>`.
+
+```yaml
+linked_start:
+  label: Security check              # the button's words
+  summary: Check the change for security problems.
+  requires_change: true              # refuse a task with no worktree, open PR or merge commit
+  note: Runs on the change as it was merged.
+  choices:
+    - key: depth
+      label: How deep
+      one_of:                        # exactly one option is default: true
+        - {id: quick, label: Quick, default: true, sets: {check_depth: quick}}
+        - {id: full, label: Full, sets: {check_depth: full}, preset: {areas: [auth, data]}}
+    - key: areas
+      label: Areas
+      many_of:
+        - {id: auth, label: Sign-in, locked: true}    # always picked
+        - {id: data, label: Data handling, help: Storage and exports}
+    - key: model
+      label: Reviewer model
+      kind: model
+      options: [model-a, model-b]    # the first is the default
+      steps: [review]                # the steps that run on the picked model
+```
+
+A choice is `one_of`, `many_of` or `kind: model`, never two. An option's `sets` writes flat context keys on the new task (never an engine-owned key), and `preset` picks options of a `many_of` choice. Each rule is checked when the workflow loads.
+
+### `design_first`: screens designed before the build
+
+```yaml
+requires:
+  mcp:
+    - name: my-design-tool
+design_first:
+  locked_from: [implementing, implemented]   # entering one means the build started
+  tool: my-design-tool                       # optional: one of requires.mcp
+```
+
+It lets a person say, before the build starts, whether a task's screens are designed first (`wf task design <id> first|existing|auto -w <ws>`, or the dashboard). The answer is `context.design_answer`, which your own triage or planning step reads; the engine decides nothing else with it. Once the task enters a `locked_from` state the answer is locked. `locked_from` must name declared states and not the initial state, and "design first" is refused while `tool` is not ready on the board.
+
+### `on_answer`: more answers than Approve and Reject
+
+```yaml
+- name: qa-review
+  checkpoint: true
+  on_approve: done
+  on_reject: changes-requested
+  on_answer:
+    retest: testing          # a third button: send the task back to testing
+```
+
+Checkpoint states only. Each id is a slug (lowercase letters, digits, `-` and `_`, starting with a letter) and each target a declared, non-external state. The dashboard offers them beside Approve and Reject; `wf approve` and autopilot ignore them.
+
+### Handoffs: move a task to another workflow for good
+
+```yaml
+- name: escalate
+  trigger: needs-expert
+  handoff_workflow: expert-review       # the task continues there, at its initial state
+  transitions_to: []
+```
+
+Unlike `runs_workflow`, a handoff never comes back: the task now belongs to the other workflow. The step names exactly one of `handoff_workflow` (a workflow name, fixed in the file) or `handoff_workflow_from` (a context path such as `context.intake.route.selected_workflow`, which an intake router writes; the target must be an intake lane, `intake.external: true`). It needs a `trigger`, `transitions_to: []`, and none of `agent`, `runs_workflow`, `mode`, `parallel_group`, `backend`, `model`, `backend_args`, `condition`, `guard`, `effect`, `uses`, `hooks`, `cwd`, `env`, `rubric` or `timeout_seconds`. A workflow cannot hand off to itself.
+
+### `sandbox`: an agent inside its CLI's sandbox
+
+```yaml
+- name: implement
+  agent: developer
+  trigger: ready
+  transitions_to: [implemented]
+  sandbox: workspace
+```
+
+The agent may write only the task's checkout, its artifacts folder and its own task file; it reaches only the board's allowed hosts (`WF_SANDBOX_ALLOWED_DOMAINS`, default the checkout's git remotes) and cannot read credentials. It fails closed: the step is refused before anything starts rather than run without the sandbox.
+
+- Today only `claude` (and `claude-local`) on Linux, with `bubblewrap` and `socat` on PATH. Codex, Gemini and macOS are refused.
+- Ubuntu 24.04 and later also needs an AppArmor profile for `bubblewrap`. `wf doctor`'s `sandbox_ready` row starts the sandbox and prints the exact command when it cannot; until then each such step is refused with the same reason and fix.
+- The checkout must not contain the board folder, so give the task a worktree (see [recipes.md](recipes.md)).
+- The agent loads no user or project settings, so no skills beyond the CLI's own.
+- It moves its task by editing the `state:` line; `wf task findings` and `wf act` cannot write the board from inside. Have a post hook do those writes.
+- Not on a step without an agent.
+- With `tool_policy: read-only` the step gets both: file-read tools only, and it cannot read credentials or the board's secret files, not even in the folders it is given. The sandbox itself covers shell commands only, and such a step has no shell. Its checkout may contain the board folder. Both keys together need an engine that accepts them (an older one refuses the pair).
+- A board at `WF_SANDBOX_POLICY=require` holds every agent step that has neither this nor `tool_policy: read-only`, before it starts. At `require-all` it holds every agent step without this key, read-only ones included: give those both keys. `wf workflow check` lists the steps either value would hold on any board (`WRN SANDBOX_REQUIRED`, then a line for `require-all`); the exit code does not change.
+
+### `mcp`: which MCP servers the steps may reach
+
+```yaml
+name: design
+mcp: [figma, docs]           # names as `claude mcp list` prints them
+requires:
+  mcp: [figma]
+steps:
+  - name: review
+    mcp: []                  # this step: only the servers the workflow requires
+```
+
+It narrows the board's `WF_MCP_ALLOW` (every server while that is unset) and never widens it. A step's own list is used instead of the workflow's. Under an `mcp:`, the servers this workflow requires are always added, for its own steps only (a `when:` one only while its context key holds), and a server only another workflow requires is not reachable. A step under no `mcp:` keeps the board's list plus every server any workflow requires, as before.
+
+- `[]` is none but the servers this workflow requires. Leave the key out to keep today's list: the board's list plus every required server.
+- Spell a name as the board's list does: the two compare as written.
+- A `sandbox: workspace` step gets no MCP server at all while the board sets no `WF_MCP_ALLOW`, whatever this list says.
+- Enforced on `claude` and `gemini`; codex has no flag for it, so a codex step reaches every server its CLI loads. `wf doctor`'s `mcp_allow` rows show what each workflow gets and warn on those codex steps.
+- It needs an engine that parses it: an older engine refuses the key and the workflow does not load. Floor the plugin release on the engine that ships it.
+
 ### What is not a wait
 
 A checkpoint (a person owes an answer) and a `blocked: true` state
@@ -360,6 +625,20 @@ requires:
 These run once, before the first step of a run. A failure fails the task ("missing tool: docker", "missing env var: GH_TOKEN", "hook failed: ...") without spending a token. `python:` probes the `python3` on PATH (or the one `WF_HOOK_PYTHON` pins), never the engine's own interpreter, because that is what hooks run under.
 
 `requires` can also list `mcp`, `skills` and `plugins`. Those are checked by the loop's harness on an interval, not once per run, and a task whose item is not ready is held before it starts rather than failed: `wf harness status --task <id> -w .workflow`.
+
+```yaml
+requires:
+  mcp:
+    - name: my-docs                # an MCP server the board's AI CLI must reach
+      probe: search_docs           # optional: a tool it calls to prove the server answers
+      fix: claude mcp add my-docs <url>    # shown to the person when it is not ready
+  skills:
+    - name: release-notes
+      when: needs_notes            # only a task whose context.needs_notes is truthy needs it
+  plugins: [my-tools]              # a bare name works too
+```
+
+`when:` is one bare context key, never a dotted path.
 
 
 ## Hooks
