@@ -56,16 +56,17 @@ read (step 3c).
   (step 2): say what both passes install as this user, then wait for a yes.
   That yes is the consent to every per-user step of both passes, re-runs
   included: running the board pass is that consent, so do not ask again item
-  by item. An admin step (a system package, an apt source, or Homebrew's own
-  installer on a Mac without it, which runs `sudo` itself) runs only after one
-  yes to the plan that printed it: a pass with any comes back with one
+  by item. An admin step (a system package, an apt source, on Linux the
+  updater's files and keeping user services running after logout, or Homebrew's
+  own installer on a Mac without it, which runs `sudo` itself) runs only after
+  one yes to the plan that printed it: a pass with any comes back with one
   `consent` need. Show every admin command of that plan (each action with
   `admin: true`), say what it changes, and run the need's command (it carries
   `--yes <plan id>`) only once the user says yes; never give a `--yes` they did
   not. A `password` need is theirs to run in their own terminal, where `sudo`
   asks for their password (which never comes into this chat). An `admin` need
-  (no admin rights for this user, or keeping user services running after
-  logout) carries its exact command: show it and let them, or the machine's
+  (no admin rights for this user, or a `wf.env` already there that a person
+  must edit) carries its exact command: show it and let them, or the machine's
   owner, run it.
 - **Ask the user's decisions once, in the interview** (the next section),
   before anything is installed and never one by one later (the exceptions
@@ -236,9 +237,10 @@ starter.
    - *Watch the pull requests of the repositories it works in* (recommended):
      show them, the board's repository and any other `owner/name` typed here.
      The board reruns a failed check once, then starts a task to fix it, and
-     starts a task to answer each unresolved review comment, so each
-     repository listed spends agent runs. Not chosen, the board watches no
-     pull requests, and its Red CI fixer and Review comments checks stay off
+     starts one task per pull request to answer its unresolved review
+     comments, so each repository listed spends agent runs. Not chosen, the
+     board watches no pull requests, and its Red CI fixer and Review comments
+     checks stay off
    - *Labelled GitHub issues*: of the board's repository, and of any other
      `owner/name` typed
    - *Jira issues*: the site address, the account email and the project key,
@@ -269,7 +271,9 @@ starter.
    path, with no starter.
 4. **Which AI CLI may the board use, and how much of its plan's week?** Its
    account (a plan with a weekly limit, or an API key billed per token) is the
-   user's own sign-in, step 5.
+   user's own sign-in, step 5. The board can read only Claude Code's week
+   today: with `codex` or `gemini` the percent is saved but slows nothing down,
+   so say that when the answer is one of them.
    - *The AI CLI already signed in here, slowing down at 80% of its week*
      (recommended): past that line, only work already begun or put first
      starts
@@ -367,7 +371,7 @@ Claude Code plugin, skill, MCP server, CLI and tool the lanes declare: the
 board pass derives those from the lanes, so they are never asked and never
 listed here. Whether a task designs its screens first is not asked either: it
 is answered per task (when the task is made, at its route review, or by the
-GitHub extension's design label), and no board-wide answer has a reader.
+GitHub or Jira extension's design label), and no board-wide answer has a reader.
 
 **Where each answer goes.** Each answer is a variable of the settings file,
 and step 3c (3e for two of them) turns it into a key of the answers file,
@@ -560,7 +564,7 @@ PY
 |---|---|---|
 | `board` | you | from the machine pass: the board is left to make (steps 3 and 4). From the board pass: a viewer or a switch the user turns on with `--yes`: give them the command |
 | `admin` | the user | an admin step the installer cannot take here because this user may not use `sudo` (a system package, Linux linger, or the Linux updater's files): show its exact command and what it changes; they, or the machine's owner, run it (several: in order), then you run the pass again. The Linux updater's `sudoedit` of an existing `wf.env` is always theirs |
-| `sign-in` | the user | an AI CLI, MCP server or plugin to sign in to: the command is theirs to run (step 5). From the machine pass's `updater`: GitHub, which the updater reads the channel from (`gh auth status`) |
+| `sign-in` | the user | an MCP server or plugin to sign in to: the command is theirs to run (step 5). A signed-out AI CLI comes as `doctor.agent_cli` instead. From the machine pass's `updater`: GitHub, which the updater reads the channel from (`gh auth status`) |
 | `tool` | the user | a tool the pass could not install or that does not work: its command installs or fixes it, often with admin rights |
 | `path` | the user | a new terminal does not find `wf`: the line to add to their shell profile (the installer never edits one) |
 | `login-session` | the user | the pass ran as root: run it as their own account, without `sudo`. From the machine pass's `updater` on a Mac reached only over SSH: the updater starts at their next login at the Mac's screen; nothing to run |
@@ -601,8 +605,8 @@ Only `gh` is this skill's to have before the installer runs: the steps below
 sign in and download with it. If it is missing, the user installs the GitHub
 CLI by its own instructions (https://github.com/cli/cli#installation); that
 can need admin rights, so it is theirs to run. `git`, `python3` and `uv` are
-the installer's: it installs `uv` itself, and names any other that is missing
-as a need, with its fix.
+the installer's: it installs `uv` itself, and any other that is missing after
+the one yes when that takes admin rights, or names it as a need with its fix.
 
 ### 1a. GitHub access (user step)
 
@@ -648,23 +652,21 @@ gh release list --repo "$ENGINE_REPO" --exclude-drafts --exclude-pre-releases --
 
 Set `VERSION=` in the settings file to that version, without the `v`.
 
-**The oldest version this skill installs is the first release after 1.3.9.**
-Only from there does the board pass finish on `wf doctor --onboarding`
-(`board.doctor`): at 1.3.9 it skips that finish, names it as a need, exits 3
-on every run and refuses `--no-smoke`, so step 6 could never end. Check the
-version:
+**The oldest version this skill installs is 1.4.9.** It is the first release
+with every command and setting the steps below use, such as
+`wf plugin new --starter`, `wf identity` and `WF_STEP_SKILLS`: on an older one
+a step here stops on a command that is not there. Check the version:
 
 ```bash
 . ~/.wf-setup-myproject.env
-echo "$VERSION" | awk -F. '{ ok = $1+0 > 1 || ($1+0 == 1 && ($2+0 > 3 || ($2+0 == 3 && $3+0 >= 10))); word = ok ? "OK" : "TOO OLD"; print word, $0; exit !ok }'
+echo "$VERSION" | awk -F. '{ ok = $1+0 > 1 || ($1+0 == 1 && ($2+0 > 4 || ($2+0 == 4 && $3+0 >= 9))); word = ok ? "OK" : "TOO OLD"; print word, $0; exit !ok }'
 ```
 
 If it prints `TOO OLD`, stop here and tell the user why. From a channel: the
-vendor has not moved it past 1.3.9 yet, so the user asks them to. From the
-release list: pick a newer release; if the list has none, the first release
-that can finish is not out yet, so stop until it is.
+vendor has not moved it to 1.4.9 or later yet, so the user asks them to. From
+the release list: pick a newer release.
 
-**Verify**: a version such as `1.3.10` prints, and the check prints `OK`. If
+**Verify**: a version such as `1.4.14` prints, and the check prints `OK`. If
 the channel is `Not Found`, ask the user which channel their vendor gave them;
 never guess, and never use another customer's channel.
 
@@ -697,15 +699,18 @@ run the file; download it again.
 user what the two passes do as this user, with no admin rights, and wait for
 a yes that covers both:
 
-- the machine pass, now: the engine with its dashboard and the bundled skills
-  under `~/.local/share/wf` and `~/.local/bin/wf`, and `uv` when the machine
-  has none. It needs about 2 GB free in the home folder and edits no shell
-  profile;
+- the machine pass, now: the engine with its dashboard under
+  `~/.local/share/wf` and `~/.local/bin/wf`, its bundled skills in
+  `~/.claude/skills` and `~/.agents/skills`, `uv` when the machine has none,
+  and, with a channel, automatic updates. It needs about 2 GB free in the home
+  folder and edits no shell profile;
 - the board pass, in step 4: every tool, AI CLI, CLI plugin, MCP server and
   skill the board's lanes declare, the board's loop and a writable dashboard
-  as this user's services (they keep running after this chat), and one agent
+  as this user's services (they keep running after this chat), the board's own
+  MCP server added to each AI CLI the lanes run, for this user, and one agent
   run that proves the board;
-- no admin rights on this yes: a system package, an apt source or Homebrew's
+- no admin rights on this yes: a system package, an apt source, on Linux the
+  updater's files and keeping the services running after logout, or Homebrew's
   own installer (it runs `sudo` itself) comes back as one `consent` need, and
   you ask again then, showing each admin command.
 
@@ -723,9 +728,9 @@ to make. Any other need: find its reason in the table above, have it done,
 then run this block again. Running it again is safe: the same version changes
 nothing.
 
-If `python3` is missing, the reader cannot run, and the pass names it as a
-need too (`require.python.hook`). Read the JSON lines as they are (they carry
-no secret), have what they name installed, and run step 2 again.
+If `python3` is missing, the reader cannot run, and the pass's
+`require.python.hook` line says so too. Read the JSON lines as they are (they
+carry no secret), do what the needs of the last one ask, and run step 2 again.
 
 **Verify**: the reader's only `NEED` line is `board (board)` (on a Mac reached
 over SSH, `updater (login-session)` may stay: it clears at the user's next
@@ -734,10 +739,14 @@ login at its screen), and
 
 **Updates.** With a channel (the one their vendor gave them, in `CHANNEL`),
 the block above passes `--channel` and the pass's last step, `updater`, turns on
-automatic updates: on a Mac it loads the updater's agent; on Linux it names the
-admin commands that install it, as `admin` needs, in order. The reader's
-`UPDATES` line says where that stands. With no channel it is `off`, and the
-engine stays at this version: tell the user so. An installer from before this
+automatic updates: on a Mac it loads the updater's agent; on Linux it installs
+the updater's files with admin commands, after the one yes (a `consent` need;
+`admin` needs, in order, when this user may not use `sudo`). The reader's
+`UPDATES` line says where that stands. With no channel it is `off`: the engine
+stays at this version, and no new release of the shared lanes installs itself
+either, whatever answer 6 said, since the updater does both. Once the board is
+made, `wf plugin deliver --mode auto --repo "$REPO_DIR"` installs the lanes'
+newest release by hand. Tell the user so. An installer from before this
 option exits 2 naming `--channel`: run the block again without
 `${CHANNEL:+--channel "$CHANNEL"}` and tell the user the same.
 
@@ -917,7 +926,7 @@ if v["QA"] != "later":  # later: the deferral alone holds QA off (step 3e); unde
 # Every required model key: one left blank stops the first install at assembly.
 for k in ("model_default", "model_design", "model_minor_develop_reproduce", "model_minor_develop_fix",
           "model_minor_develop_review", "model_minor_develop_refix", "model_feature", "model_feature_fix",
-          "model_publish"):
+          "model_publish", "model_triage"):
     plugin[k] = v["MODEL"]
 for key, value in (("test_gate_command", v["TEST_COMMAND"]), ("base_branch", base),
                    ("qa_base_url_default", v["QA_URL"] if v["QA"] == "now" else "")):
@@ -1093,9 +1102,10 @@ their own terminal: it can hold tokens, so it is never printed here. Never
 commit or stash it for them.)
 
 **Skills in board steps.** A new board starts with `WF_STEP_SKILLS=isolated`:
-AI steps load only the skills, agents and settings the board's plugins put in
-the checkout, never the user's own. Tell the user that, and that their own
-skills and settings no longer reach board steps. Read the `step_skills` row of
+AI steps load only the skills, agents and settings in the checkout (the board's
+plugins put theirs there, beside the repository's own), never the user's own.
+Tell the user that, and that their own skills and settings no longer reach board
+steps. Read the `step_skills` row of
 `wf doctor --json -w "$REPO_DIR/.workflow"` for the AI they chose. When it says
 that AI has no measured isolated start on this machine (Claude is the only one
 measured today), every step would be refused, including the smoke run in step
@@ -1203,7 +1213,7 @@ session where it does not: the list comes out the same, only slower.
 | 3. Data and services | compose files, migrations, test config, dev-server scripts, a test-database pool | `service` |
 | 4. Secrets and accounts | env templates such as `.env.example` (key names only), the secret names CI files read, code that reads env vars, the trackers, design tool and inboxes the docs name | `secret`, `account` |
 | 5. Network and devices | the README and docs, CI files and base URLs: VPN, tunnels, private and staging hosts; `ios/`, `android/`, app and test config: phones, simulators, device hosts | `network`, `device` |
-| 6. The lanes | the board's installed lanes: `$REPO_DIR/.workflow/workflows/*.yaml` (`requires.tools`, `env`, `mcp`, `skills`, `plugins`), the step prompts in `$REPO_DIR/.workflow/prompts/`, the project plugin's config keys and the connections (`wf integration list -w "$REPO_DIR/.workflow"`) | any kind |
+| 6. The lanes | the board's installed lanes: `$REPO_DIR/.workflow/workflows/*.yaml` (`requires.tools`, `env`, `mcp`, `skills`, `plugins`), the step prompts in `$REPO_DIR/.workflow/prompts/`, the project plugin's config keys, the integrations (`wf integration list -w "$REPO_DIR/.workflow"`) and the connections (the names under `connections` in `$REPO_DIR/.workflow/plugins.json`) | any kind |
 
 The lanes area is the authority on what the board needs: it alone sets
 `lane_required: true` and fills `needed_by` with the names of the workflows
@@ -1444,8 +1454,8 @@ proof or missing with its failure, and the last `--record` exited 0.
 
 A profile carries a board's setup **without secrets**: the plugin set with
 versions and sources, which extensions are on or off, and the non-secret
-settings. It never carries `.env`, `.env.integrations`, `users.json`, tasks or
-pauses.
+settings. It never carries `.env`, `.env.integrations`, `board-users.json`,
+tasks or pauses.
 
 If the engine has the command (`wf profile --help >/dev/null 2>&1 && echo yes`;
 an engine without it exits 2), use it:
@@ -1455,7 +1465,7 @@ an engine without it exits 2), use it:
 wf profile apply <profile-file> --repo "$REPO_DIR"
 ```
 
-Until that command ships, do the same by hand from files the user copies off
+On an engine without it, do the same by hand from files the user copies off
 the other machine (`<ws>` is its `.workflow` directory):
 
 | From the other machine | Apply here |
@@ -1467,7 +1477,8 @@ the other machine (`<ws>` is its `.workflow` directory):
 | each extension's non-secret values: `curl -s localhost:<port>/api/integrations/<name>/config`, its `values` | that extension's `config` in the answers file's `integrations` section |
 
 Never ask for, copy or accept the other machine's `.env`, `.env.integrations`
-or `users.json`: those hold its secrets. Secrets are re-entered here in step 5.
+or `board-users.json`: those hold its secrets. Secrets are re-entered here in
+step 5.
 
 ## Step 4. The board pass
 
@@ -1517,10 +1528,11 @@ steps for the user, and doctor rows. Steps 4b to 6 work through them.
 The dashboard it installs is **writable**: it saves settings and answers
 checkpoints. The engine's own guidance for a machine
 that runs the loop is a read-only dashboard (`WF_DASHBOARD_READONLY=1`), so the
-loop is the only writer of task files. The installer has no read-only option
-yet, and the next board pass rewrites the services, which undoes a hand edit
-of either, so this skill cannot make it read-only. Tell the user; if they want
-it read-only, report that it waits on an installer option.
+loop is the only writer of task files. The installer has no read-only option,
+and the next board pass rewrites the services, which undoes a hand edit of
+either. Tell the user; if they want it read-only, put the line
+`WF_DASHBOARD_READONLY=1` in the board env file (step 5 makes it), which the
+dashboard loads at start, then restart both services as step 5 says.
 
 The board's MCP entry is named `board`, or `board-<board name>` when this
 machine already has a `board` entry (another board's, or the user's own). A
@@ -1609,8 +1621,9 @@ tells the user before any step runs).
 **Verify**: `wf settings get WF_STEP_SKILLS -w "$REPO_DIR/.workflow"` prints
 `isolated` (or `inherit` if they chose it). The `step_skills` row of
 `wf doctor` is OK when it names no step it would refuse. After `inherit` on an
-AI with no measured isolated start, the row is still WARN, offering
-`isolated` as its fix: that is expected, see step 6.
+AI with no measured isolated start, the row still WARNs while the user has
+items of their own in the home folder, and its fix names them: that is
+expected, see step 3d.
 
 **Verify**: `wf settings get WF_QA_APPLICABLE -w "$REPO_DIR/.workflow"` prints
 answer 3's value from `settings.json`, and for "later" no value of the board's:
@@ -1807,8 +1820,9 @@ do not work as the App. If they decline, move on.
    board env file `/etc/workflow-engine/projects/$BOARD.env`; none is a
    secret. If the file is not there yet, the user makes it with step 5's admin
    step (the `sudo install -m 0600 ... /dev/null` line) first. Then restart
-   both services as step 5 says. Only `wf loop` and `wf dashboard` load that
-   file, so a `wf exec` or `wf run` typed in a shell still runs as the person.
+   both services as step 5 says. `wf loop`, `wf dashboard` and `wf act` load
+   that file; a `wf exec` or `wf run` typed in a shell does not, so it still
+   runs as the person.
 5. Finish only on proof: `wf doctor --onboarding` reads the same file. Its
    `github_app` rows must all be OK, and one must read "App <id> is installed
    on <owner> (installation <n>)" with the App's quota beside the person's.
@@ -1848,10 +1862,10 @@ on this machine. Skip it, saying so, when no step reaches such a server.
    that a lane's gemini steps cannot take it means those steps run without
    the board's sign-in: say so, and offer to run them on claude or codex.
 
-`wf identity logout <server>` revokes the sign-in at the service when the
-service offers that, and signs the board out either way. Steps on the board's
-fleet workers use the same sign-in through the board: never sign the server in
-on a worker.
+`wf identity logout <server> -w "$REPO_DIR/.workflow"` revokes the sign-in at
+the service when the service offers that, and signs the board out either way.
+Steps on the board's fleet workers use the same sign-in through the board:
+never sign the server in on a worker.
 
 ### Optional: an AWS role for the board
 
@@ -1889,6 +1903,18 @@ machine. Claude Code's own error suggests a `sysctl` that does exactly that, so
 do not pass that advice on. Do not use Ubuntu's `bwrap-userns-restrict` profile
 either: under it the sandbox starts and the commands inside it fail.
 
+### Sandboxing every AI step by default
+
+`wf settings set WF_SANDBOX workspace -w "$REPO_DIR/.workflow"` runs each AI step
+sandboxed unless its workflow says `sandbox: off`; read-only steps are not
+affected. It changes what every step can do (no user or project skills, no MCP
+server outside `WF_MCP_ALLOW`, no board folder inside the step's checkout), so
+turn it on only with the user's yes. Then run `wf doctor` and read each
+`sandbox_ready` row: it names the steps whose AI cannot run sandboxed on this
+machine, which stop until they are routed to another AI or declare
+`sandbox: off`, and each git host the allowed list leaves out. Undo with
+`wf settings set WF_SANDBOX off`.
+
 ### Requiring the sandbox on every AI step
 
 Offer this when the user wants no AI step to run with full access to the
@@ -1913,7 +1939,7 @@ neither value: their prompts are fixed and they are given no board work.
 
 1. Run `wf doctor -w "$REPO_DIR/.workflow"` and read the `sandbox_policy` row.
    It names every installed step `require` would refuse, each whose AI cannot
-   run sandboxed on this machine (today only Claude Code on Linux can) included,
+   run sandboxed on this machine (today only Claude Code can) included,
    then what `require-all` would refuse more, the board chat, routines and
    monitors included when their AI cannot run sandboxed here.
 2. Show the user that list before anything is turned on: each step on it stops
@@ -2025,20 +2051,16 @@ Known ones:
   skill ("Without the shared lanes") writes and proves it in
   `$PLUGINS_DIR/$BOARD`, `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
   installs it, and then the board pass runs again.
-- On macOS, a `doctor.tools` need naming `flock` comes on every Mac because
-  doctor matches the word in the toolkit's portable lock helper, a known engine
-  issue. Until a release fixes it, report that one need as known, not as a
-  setup failure.
 - A `doctor.integration_coverage` need that says waiting is not done, although
   doctor only warns: the loop's first pass has not reached that poller yet.
   Run the board pass again after the time it names; only a run with no
   waiting need finishes. `doctor.loop_heartbeat` right after the services
   started is the same: run it again a minute later.
 - With `PR_REPOS` empty (answer 2 watched no pull requests), the board's
-  Review comments and Red CI fixer checks report `WF_PR_REPOS` as not
-  configured. That is the user's choice, not a fault, and doctor does not
-  count it: in the sign-off, name both checks as off by choice, never as
-  failing. `wf settings set WF_PR_REPOS owner/name -w "$REPO_DIR/.workflow"`
+  Review comments and Red CI fixer checks say they watch no pull requests
+  because `WF_PR_REPOS` is empty. That is the user's choice, not a fault, and
+  doctor does not count it: in the sign-off, name both checks as off by
+  choice, never as failing. `wf settings set WF_PR_REPOS owner/name -w "$REPO_DIR/.workflow"`
   turns them on later.
 - `doctor.push_access` refuses when the `gh` account cannot push to `origin`
   (step 3a). That is the user's to grant; the board cannot publish without it.
@@ -2053,9 +2075,10 @@ Known ones:
   in to, never guess, then run the fix it names
   (`wf ai-account own <id> -w "$REPO_DIR/.workflow"`).
 - A `doctor.oninit_preflight` need that says a lane's on_init hooks were "not
-  measured" means the plugin that ships the lanes does not yet mark its
-  pre-flight hook `preflight: true`. Doctor only warns, but the sign-off does
-  not claim dispatch. Report it as known until that plugin release ships.
+  measured" means the lane has on_init hooks and marks none of them
+  `preflight: true`. wf-toolkit's lanes mark theirs, so update an older copy;
+  in the user's own workflow, mark the hook that only checks. Doctor only
+  warns, but the sign-off does not claim dispatch.
 - A `doctor.oninit_preflight` refusal quotes the lane's own pre-flight (for
   example a dirty checkout or stashes). Fix the condition it names, then run
   the board pass again.
@@ -2129,7 +2152,7 @@ requests changes.
    `wf settings set WF_LOCAL_MODEL <model> -w <ws>` (the address defaults to
    Ollama's own; set `WF_LOCAL_MODEL_URL` only for another server).
 4. Route steps to it: Settings > AI models > Claude Code > Running on: This
-   computer, or `wf settings set WF_MODEL_OVERRIDES '{"*": {"backend": "claude-local"}}'`.
+   computer, or `wf settings set WF_MODEL_OVERRIDES '{"*": {"backend": "claude-local"}}' -w <ws>`.
 5. Prove it now: `wf agent probe --backend claude-local -w <ws>` (it runs in
    this shell). Once the board pass has started the loop (step 4), prove it
    where steps run: `wf agent check --backend claude-local --wait -w <ws>`, then
@@ -2275,12 +2298,13 @@ again.
 Afterwards:
 
 - A task already started on the board waits until the user moves it (the Fleet
-  page's Move, or `wf task move <id> --yes`). `wf worker preview` says where
-  the next tasks would run; "needs" followed by a tool names what to install
-  as the agent user.
+  page's Move, or `wf task move <id> --yes -w "$REPO_DIR/.workflow"`).
+  `wf worker preview -w "$REPO_DIR/.workflow"` says where the next tasks would
+  run; "needs" followed by a tool names what to install as the agent user.
 - A later board pass ends on a `doctor.smoke` need reading "Not run", because
   that one test run would be the board's user. That is expected.
-- `wf settings set WF_STEPS_ON_WORKERS off` puts the steps back on the board.
+- `wf settings set WF_STEPS_ON_WORKERS off -w "$REPO_DIR/.workflow"` puts the
+  steps back on the board.
 
 **On a Mac this is not measured.** A LaunchAgent runs only inside its own
 user's login session, so a second user's worker needs a LaunchDaemon with a
@@ -2312,10 +2336,11 @@ From the laptop:
 ssh -N -L 8787:127.0.0.1:<PORT> <host>     # then open http://localhost:8787
 ```
 
-Or, in the Workflow Engine desktop app: **Add a board → Connect to a dev box**,
-pick the host; it opens the same tunnel and lists this board. Do not bind the
-dashboard to a public address: a non-loopback bind needs
-`WF_DASHBOARD_TOKEN`, and the engine refuses to start without it.
+Or, in the Workflow Engine desktop app: **Add a board → On a dev box** (the
+app's first screen calls it **Connect to a dev box**), pick the host; it opens
+the same tunnel and lists this board. Do not bind the dashboard to a public
+address: a non-loopback bind needs `WF_DASHBOARD_TOKEN`, and the engine
+refuses to start without it.
 
 ### The tailnet
 
@@ -2415,7 +2440,8 @@ from the board env file, and it stays there.
      file lists neither. Where people hold personal keys it lists
      `WF_DASHBOARD_TOKEN` and no other dashboard key: that token stays, as
      `board_users` asks, and nobody removes it (the machine callers would get
-     401).
+     401). A board run without that token may list `WF_DASHBOARD_HEALTH_KEY`, a
+     viewer's key the updater and doctor use instead: it stays too.
 5. **Install it** on its own port, `<tailnet-port>`: the first free one after
    `PORT`. The board pass never writes, restarts or removes this unit. A
    refusal (exit 3) names its reason; pass it on verbatim.
@@ -2449,9 +2475,10 @@ from the board env file, and it stays there.
      env file. With no such row, and a person with no login in `wf user list`,
      people hold personal keys on this board, so every dashboard wants one,
      the main one included: `401` is right there, and the path still finishes
-     on the other three answers. Say so, and that the desktop app then signs
-     in with a key. With no such row and nobody holding a key, something else
-     sets a key for the main dashboard: find it before going on.
+     on the other three answers. Say so, and that the desktop app, which
+     sends no key, cannot open this board. With no such row and nobody holding
+     a key, something else sets a key for the main dashboard: find it before
+     going on.
    - A login header forged on this machine is refused:
 
      ```bash

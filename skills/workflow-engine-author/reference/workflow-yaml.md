@@ -88,6 +88,7 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | Field | Meaning |
 |---|---|
 | `name` | any string; the engine has no built-in states |
+| `description` | what the state means; the agent's prompt lists every state with it |
 | `checkpoint: true` | the engine stops; a person answers with `wf approve` or the dashboard |
 | `on_approve` / `on_reject` | where Approve and Reject send the task. Without them the dashboard guesses the next / previous state, which is wrong for loops: declare them |
 | `on_answer` | extra answers beside Approve and Reject, `{<answer id>: <state>}` (see *`on_answer`*) |
@@ -95,7 +96,7 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `blocked: true` | a task parks here while its `blocked_by` dependencies are unresolved |
 | `external: true` | only a hook writes this state (a merge listener writing `merged`, say). Nothing in the workflow may transition into it, and a non-terminal external checkpoint needs `on_approve` / `on_reject` |
 | `arm_on_approve: true` | Approve also arms the task for the loop. Checkpoint with `on_approve` only |
-| `autopilot: false` | opt one checkpoint out of `autopilot` |
+| `autopilot` | this checkpoint's own answer, over the workflow's: `false` opts it out, `true` opts it in (refused on an intake router's review and seed checkpoints). Checkpoint only |
 | `scope_review: true` | this gate is a plan review, which an away mandate may answer on a chain its owner opted in. Checkpoint with `on_approve` only, never `external` or `arm_on_approve` |
 | `answered_by` | who may answer this checkpoint: `person`, or a list such as `[person:ana, app:desk-bot]` (see below). Checkpoint only |
 | `proof: passkey` | each answer also needs the person's passkey (see *`proof`*). Checkpoint with a people-only `answered_by`, `on_approve` and `on_reject` only |
@@ -133,7 +134,7 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | `phase` | which stage-bar phase the step counts under |
 | `short` | `true`: the step runs in a quick slot (`WF_EXEC_QUICK_MAX_CONCURRENT`), beside long work; a run the loop put there ends before the first step that is not short and waits for a main slot. A parallel group counts only when every member is short. Default false; needs an engine that parses it (an older engine refuses the key) |
 | `mcp` | this step's own MCP servers, instead of the workflow's `mcp:` (see *`mcp`*) |
-| `tool_policy` | `read-only`: no bypass flag, file-read tools only; refused on codex (and gemini until measured). A read-only step declares `transitions_to: []`, no rubric, no uses |
+| `tool_policy` | `read-only`: no bypass flag, file-read tools only; refused on codex (and gemini until measured). A read-only step declares `transitions_to: []`, no rubric, and no `uses` but `for: hooks` entries |
 
 A hook entry is `{command, timeout_seconds?}`; an `on_init` entry may also carry `preflight: true`.
 
@@ -175,7 +176,7 @@ When the engine starts an agent or hook process, values resolve in this order, l
 3. `<board>/.env`
 4. the host environment
 
-`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. An AI step does too, unless the board sets `WF_STEP_ENV=allowlist`: then it gets only the names its lane declares in `env:` or `requires.env`, plus the process basics, proxy settings, its AI sign-in and the engine's own `WF_*` settings. A step's `wf act` reads the board env file itself, so an action keeps the board's keys without a declaration; declare a key for what the agent's own commands need. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`.
+`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. An AI step does too, unless the board sets `WF_STEP_ENV=allowlist`: then it gets only the names its lane declares in `env:` or `requires.env`, plus the process basics, proxy settings, its AI sign-in and the engine's own `WF_*` settings. A step's `wf act` reads the board env file itself, so an action keeps the board's keys without a declaration; declare a key for what the agent's own commands need. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env, and an AI step gets the board's value for a name `env:` declares. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`.
 
 ### Models
 
@@ -237,7 +238,7 @@ render:
       - {from: context.commit_sha, label: Commit}
 ```
 
-Nine types: `link`, `markdown`, `kvp`, `findings`, `image`, `video`, `diff`, `json`, `child_tasks`. A `markdown` or `json` panel may say `collapsible: true`. Without a `render:` block the dashboard shows `context.pr_url`, `context.pr_urls` (one link per repo), `context.task_url`, `context.tunnel_url` and `description` when present.
+Ten types: `link`, `markdown`, `kvp`, `findings`, `image`, `video`, `diff`, `json`, `child_tasks`, `qa_report` (its value is the repo-relative path of a QA report file). A `markdown` or `json` panel may say `collapsible: true`. Without a `render:` block the dashboard shows `context.pr_url`, `context.pr_urls` (one link per repo), `context.task_url`, `context.tunnel_url` and `description` when present.
 
 ### Sub-workflows (`runs_workflow` and `mode`)
 
@@ -277,7 +278,7 @@ nothing in the workflow reaches it, so the load fails with
 `ERR_UNREACHABLE_STATE`.
 
 - Nothing in the workflow may move a task into it. A `transitions_to`,
-  `on_approve`, `on_reject` or `on_unblock_state` naming it fails the load
+  `on_approve`, `on_reject`, `on_answer` or `on_unblock_state` naming it fails the load
   (`ERR_EXTERNAL_STATE_TARGETED`).
 - It counts as an entry point, so steps triggered on it may lead on to other
   states.
@@ -493,7 +494,7 @@ budget:
   chain: 120000000   # tokens a task and every task spawned from it may spend together
 ```
 
-Whole numbers of tokens (input, output and cache, summed over every step the task ran), never money. Before each step the engine adds up what the task, and its chain, already spent; at or over a cap the task parks for a person instead of running the step, and nothing is cut off mid-step. Releasing it (`wf task release <id> -w <ws>`, or the dashboard) allows one more step. Without `budget:` the board's `WF_SPEND_CAP_TASK_TOKENS` and `WF_SPEND_CAP_CHAIN_TOKENS` settings answer, and unset means no cap.
+Whole numbers of tokens (input, output and cache, summed over every step the task ran), never money. Before each step the engine adds up what the task, and its chain, already spent; at or over a cap the task parks for a person instead of running the step, and nothing is cut off mid-step. Releasing it (`wf task release <id> -w <ws>`, or the dashboard) allows one more step; `wf task raise-cap <id> --task 60M -w <ws>` (or `--chain`) raises the cap it reached. Without `budget:` the board's `WF_SPEND_CAP_TASK_TOKENS` and `WF_SPEND_CAP_CHAIN_TOKENS` settings answer, and unset means no cap.
 
 ### `linked_start`: start on a finished task
 
@@ -574,12 +575,15 @@ Unlike `runs_workflow`, a handoff never comes back: the task now belongs to the 
 
 The agent may write only the task's checkout, its artifacts folder and its own task file; it reaches only the board's allowed hosts (`WF_SANDBOX_ALLOWED_DOMAINS`, default the checkout's git remotes) and cannot read credentials. It fails closed: the step is refused before anything starts rather than run without the sandbox.
 
-- Today only `claude` (and `claude-local`) on Linux, with `bubblewrap` and `socat` on PATH. Codex, Gemini and macOS are refused.
+- Today only `claude` (and `claude-local`): on Linux with `bubblewrap` and `socat` on PATH, and on macOS with nothing to install. Codex and Gemini are refused on both.
 - Ubuntu 24.04 and later also needs an AppArmor profile for `bubblewrap`. `wf doctor`'s `sandbox_ready` row starts the sandbox and prints the exact command when it cannot; until then each such step is refused with the same reason and fix.
 - The checkout must not contain the board folder, so give the task a worktree (see [recipes.md](recipes.md)).
 - The agent loads no user or project settings, so no skills beyond the CLI's own.
-- It moves its task by editing the `state:` line; `wf task findings` and `wf act` cannot write the board from inside. Have a post hook do those writes.
+- It moves its task by editing the `state:` line, and `wf task set` works on its own task. `wf task findings` and `wf act` cannot write the board from inside: have a post hook do those writes, with its action granted `for: hooks`.
+- No git folder is writable, so `git commit`, `fetch`, `rebase` and `push` fail inside. The step records a commit with `wf task patch <id> -m "<message>" [-- <path>...]` and asks for its push with `wf task push <id>`; the engine makes both once the step ends, and its prompt tells the agent so. A step that ends well with changes it did not record fails.
+- `backend_args` may hold only `--effort`, `--fallback-model` and `--fork-session`; anything else refuses the step.
 - Not on a step without an agent.
+- A step that leaves the key out follows the board: `WF_SANDBOX=workspace` sandboxes it, `off` (the default) does not. Declare `sandbox: off` on a step that cannot work inside, so a board's default never breaks it. A `tool_policy: read-only` step does not follow the default.
 - With `tool_policy: read-only` the step gets both: file-read tools only, and it cannot read credentials or the board's secret files, not even in the folders it is given. The sandbox itself covers shell commands only, and such a step has no shell. Its checkout may contain the board folder. Both keys together need an engine that accepts them (an older one refuses the pair).
 - A board at `WF_SANDBOX_POLICY=require` holds every agent step that has neither this nor `tool_policy: read-only`, before it starts. At `require-all` it holds every agent step without this key, read-only ones included: give those both keys. `wf workflow check` lists the steps either value would hold on any board (`WRN SANDBOX_REQUIRED`, then a line for `require-all`); the exit code does not change.
 
@@ -657,7 +661,7 @@ if not os.path.exists(path):
 sys.exit(0)
 ```
 
-**Context keys:** `event`, `step_name`, `agent`, `backend`, `task_id`, `task_file`, `task_state`, `task_state_before`, `success`, `workspace_dir`, `repo_dir`, `step_cwd`, `worktree_path`, `repos_touched`, plus token and cost fields; a post hook also gets `agent_output`, the agent's final answer. **Env vars:** `WF_REPO_DIR`, `WF_WORKSPACE_DIR`, `WF_STEP_CWD`, `WF_WORKTREE_PATH`, and the workflow's `env:`.
+**Context keys.** Every hook on a task gets `schema`, `event`, `step_name`, `agent`, `backend`, `task_id`, `task_file`, `task_state`, `workspace_dir` and `repo_dir`, and, only when there is one, `worktree_path`, `repos_touched`, `bundle_dir` (the installed bundle the run uses) and, on a board with fleet workers, `place` and `worktree_place` (where the hook runs and where the worktree is): read those with `.get`. A step's pre and post hooks add `step_cwd` and `declared_backend` (an `on_init` hook has no `step_cwd`). A post hook adds `success`, the token and cost fields, `task_state_before`, `task_blocked_by_before` and `agent_output`, the agent's final answer. `on_state_change`, `on_checkpoint`, `on_terminal` and `on_unblock` hooks get `task_state_before` too, and `on_init` gets `run_resumed: true` when the run continues an earlier one. **Env vars:** `WF_REPO_DIR`, `WF_WORKSPACE_DIR`, `WF_STEP_CWD` and `WF_WORKTREE_PATH` (when the matching key is there), and the workflow's `env:`.
 
 | Exit | Meaning |
 |---|---|
@@ -665,7 +669,7 @@ sys.exit(0)
 | `1` | fail: the step fails and `on_fail` applies. An `on_init` failure fails the run |
 | `2` | not ready, ask again: the task waits (on `on_init`, pre hooks and post hooks; in a parallel group a post hook's 2 is a failure) |
 
-- **stdout keys.** `message` goes to the agent on the retry. On exit 2, `holder` names who the task queues behind, and `needs_person: true` says only a person can clear it.
+- **stdout keys.** `message` goes to the agent on the retry. On exit 2, `holder` names who the task queues behind, `needs_person: true` says only a person can clear it, and `lock` names a file in the board's `.locks/` folder: the task waits only while that lock is held. On a post hook's refusal, `fixable: true` says the work stands and only its record is wrong: the agent gets one turn to fix it and the post hooks run again. On exit 0, `warning` is a note kept on the run log.
 - **Timeouts.** 30 s unless the entry sets `timeout_seconds`. A timeout is retried twice, then treated as a wait, never a failure.
 - **A script that cannot be opened is a failure**, even though `python3 missing.py` exits 2.
 - **`on_init` failures.** After one `on_init` failure, `wf loop` holds all dispatch for 20 cycles instead of failing the next task the same way; the hold then lifts by itself.
