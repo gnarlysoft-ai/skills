@@ -119,6 +119,8 @@ wf app invite <app-name> --scopes read -w <workspace>
 - Use `--scopes read,act` instead if the app should create tasks or answer
   gates. `act` follows the board's automation rules: a gate the board keeps for
   a person is refused with `needs_person`.
+- Add `comment` (`--scopes read,comment`, or `read,act,comment`) if the app
+  should post notes on a task's thread. `act` does not give it.
 - The code works once and expires after 15 minutes, so pair (step 5) soon.
 
 ## 4. Choose the door
@@ -235,6 +237,13 @@ this entry:
   The board pass registers `wf mcp serve -w <workspace>` with each AI CLI the
   lanes run, at user scope, as `board` (or `board-<board name>`); the
   contract's "Local MCP" shows each CLI's own command for doing it by hand.
+- Which key it uses: a person's own session calls as `mcp-local` (scopes
+  `read`, `act` and `comment`, key in `<workspace>/mcp-local.key`). A board step's AI
+  calls as `mcp-local-read` (scope `read` only, key in
+  `<workspace>/mcp-local-read.key`), so a step's MCP holds no act key. A
+  sandboxed step cannot read `mcp-local.key`. A step that is not sandboxed
+  runs as the board's OS user and can still read any file that user owns,
+  that key included.
 
 Then, in a new session of the AI client, ask it to call `needs_you_list`. Its
 answer is the proof, and for local MCP it is the read proof too. If no one can

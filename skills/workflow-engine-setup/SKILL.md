@@ -10,7 +10,7 @@ description: >
   engine's installer with the user's own GitHub sign-in and runs its two
   passes: the machine pass installs the engine, then, once a board exists for
   one repository (shared lanes, the GitHub extension and a project plugin, or
-  an empty plugin for the user's own workflows), the board pass applies the
+  a plugin of the user's own, started from the starter workflow), the board pass applies the
   answers and installs everything the lanes declare and the board's
   services. The user writes secrets themselves,
   and the board pass is run again until `wf doctor --onboarding` signs the
@@ -69,8 +69,9 @@ read (step 3c).
   owner, run it.
 - **Ask the user's decisions once, in the interview** (the next section),
   before anything is installed and never one by one later (the exceptions
-  are step 3f's question, the offer in "A GitHub App for the board" and the
-  offer in "Optional: Design my dashboard"): which agent CLI
+  are step 3f's question, the offers in "A GitHub App for the board" and
+  "Optional: sign the board's MCP servers in as the board", and the offer in
+  "Optional: Design my dashboard"): which agent CLI
   (backend), models and effort the lanes run on, and turning on pollers or
   intake. Installing the board's services (the loop and a dashboard that is
   writable: it saves settings and answers checkpoints) comes with the board
@@ -197,6 +198,18 @@ command -v wf && wf --version && wf host --json
 If `wf` is already installed or `wf host --json` lists boards, the rule on
 other boards applies first: tell the user what you found and ask how to go on.
 
+**A web app.** From the same look, decide whether the repository is a web app,
+without asking: a `package.json` with a web framework among its dependencies
+and a dev script (`dev`, or a `start` that serves the pages), or a
+server-rendered app with a start command its README, Procfile or Makefile
+names. When it is, read from its own files the dev command, the port it
+listens on (the script's flags, the framework's config, else the framework's
+documented default), the test command, the screen sizes its browser tests
+already use, and how a person signs in: no sign-in, a user and password form,
+a login route that exists only in development, or a saved signed-in browser
+session its browser tests already load. Question 3 then offers the web-app
+starter.
+
 ### Round 1: the board
 
 1. **Which repository does the board work on, whose workflows does it run,
@@ -207,8 +220,8 @@ other boards applies first: tell the user what you found and ask how to go on.
      files name, in `~/wf-plugins`; show its `owner/name` and that command in
      the choice
    - *I'll write my own workflows, on the repository this session runs in*:
-     no shared lanes; an empty plugin of the user's, in `~/wf-plugins`, holds
-     the workflows they write once the board is set up (step 6)
+     no shared lanes; a plugin of the user's own, in `~/wf-plugins`, starts from the starter
+     workflow and holds the workflows they write once the board is set up (step 6)
    - *Use the shared lanes, on another repository of the user's*: its
      `owner/name`, cloned in step 3a
    - *I'll write my own workflows, on another repository of the user's*: its
@@ -232,13 +245,28 @@ other boards applies first: tell the user what you found and ask how to go on.
      typed (the API token is a secret, written in step 5)
    - Free text: the repositories or the Jira project, as above, or other
      `owner/name` repositories whose pull requests it watches.
-3. **When does the board test merged work (the QA stage)?** Developing,
-   reviewing and publishing always run; this is the check after merge.
+3. **When does the board test the work (the QA stage)?** Developing,
+   reviewing and publishing always run; this is the check of the running app.
    - *Later* (recommended): no test environment yet; finished work reads
      deferred until the user sets one up, and the board says when it sees one
    - *Now*: a test environment is up; its address, typed
    - *Never*: there is nothing to test after merge (a library, a CLI, scripts)
    - Free text.
+
+   When the look found a web app (above), and only then, offer this choice
+   first, as the recommended one, and Later loses its (recommended) mark:
+   *Before the merge, on the app's own dev server, with the web-app starter*
+   (recommended): QA starts the app from each task's branch, tests it in a
+   browser, and puts its result and proof videos on the pull request, which a
+   person merges. In the choice, show what the look found, for the person to
+   confirm: the dev command, its port, the test command, the screen size
+   screenshots are taken at, and how QA signs in. Only what the look could not
+   find is asked, and the free text carries it. For how QA signs in, ask only
+   what its method needs: `none` nothing, `form` the NAMES of the two
+   variables that hold the test account (never their values: the user writes
+   those in step 5), `dev-endpoint` the dev-only login route, `session` the
+   path of the saved signed-in browser session. Any other choice is today's
+   path, with no starter.
 4. **Which AI CLI may the board use, and how much of its plan's week?** Its
    account (a plan with a weekly limit, or an API key billed per token) is the
    user's own sign-in, step 5.
@@ -275,6 +303,10 @@ other boards applies first: tell the user what you found and ask how to go on.
    - *Merge a pull request once every check passes*: the board pass then
      names the command that turns it on, for the user to run
    - Free text.
+
+   With the web-app starter (answer 3), offer neither autopilot nor merging,
+   and write `no` for both: if the person asks for either, say in one sentence
+   that this starter keeps a person before every merge, and leave both off.
 7. **Who else sees the board, and from where?** Several may be chosen.
    - *Only me, from my own computer* (recommended): an SSH tunnel or the
      desktop app ("Reach the dashboard from your other devices", at the end)
@@ -325,7 +357,9 @@ machine.
 **Never asked: detect or derive it.** The OS and CPU, the repository's stack,
 its default branch and, when its own files name one, its test command (its
 README, CLAUDE.md or AGENTS.md, its CI config, `package.json` `scripts.test`,
-a Makefile), an existing `gh`
+a Makefile), whether it is a web app and what the look reads from one (above:
+its dev command, port and screen sizes, and how QA signs in when its files
+show it), an existing `gh`
 sign-in, the CLIs installed, a git identity already set (a missing one is the
 user's to set in their own terminal, like a sign-in: step 3a), the dashboard
 port (the first free one from 8787), the engine version (step 1b), and every
@@ -346,6 +380,7 @@ which the reader named after it applies:
 | 1, whose workflows | `LANES` | none: step 3c reads it. `shared` scaffolds the project plugin on the shared lanes (`wf plugin new`); `own` scaffolds a plugin with a starter workflow (`wf plugin init`) and writes only what a board without the shared lanes reads (below) |
 | 2, where work comes from | `TRACKERS`, `GITHUB_REPOS`, `JIRA_SITE`, `JIRA_EMAIL`, `JIRA_PROJECT` | `integrations.github` (its poller and intake on or off) and `integrations.jira` (step 3d installs it): the board pass |
 | 2, pull requests watched | `PR_REPOS` | `settings.WF_PR_REPOS`, the repositories comma-separated (`owner/name`), which the shared lanes' pull-request pollers scan: the board pass. Empty writes nothing, so the board watches no pull requests |
+| 3, the web-app starter | `STARTER`, `DEV_COMMAND`, `DEV_PORT`, `CAPTURE_VIEWPORT`, `QA_AUTH_METHOD`, and what the method needs: `QA_AUTH_USER_ENV` and `QA_AUTH_PASS_ENV`, `QA_AUTH_ENDPOINT` or `QA_AUTH_STORAGE_STATE` | the starter's blanks in `plugin` (`dev_server_command`, `dev_server_port`, `capture_viewport`, `qa_auth_*`): `wf plugin new --starter`; the starter's own `settings`, beside the interview's, which win: the board pass. With it, `QA` is `now` with the dev server's own address, and merging and autopilot stay off whatever answer 6 says |
 | 3, QA | `QA`, `QA_URL` | now and never: `settings.WF_QA_APPLICABLE` (the board pass) and `plugin.qa_applicable`, `plugin.qa_base_url_default` (`wf plugin new`); later: only `stages_deferred`, every optional stage the installed lanes declare (step 3e), since the deferral alone holds QA off and `wf stage undefer` hands the choice back to `WF_QA_APPLICABLE` |
 | 4, the AI CLI | `BACKEND` | `plugin.backend_default`: `wf plugin new` |
 | 4, the week | `THROTTLE` | `settings.WF_BUDGET_THROTTLE_PCT` (0 is off): the board pass |
@@ -410,7 +445,7 @@ BOARD=myproject
 # cache directory
 PLUGINS_DIR="$HOME/wf-plugins"
 # Question 1: shared (the shared lanes) or own (workflows the user writes, in
-# an empty plugin of theirs). With own, every answer below but THROTTLE and
+# a plugin of theirs, from the starter workflow). With own, every answer below but THROTTLE and
 # VIEWERS stays empty: the interview says why
 LANES=
 # The board's dashboard port on this machine: the first free one from 8787
@@ -437,6 +472,23 @@ JIRA_PROJECT=
 # Question 3: now, later or never; with now, the test environment's address
 QA=
 QA_URL=
+# Question 3, with the web-app starter only (empty otherwise): web-app, the
+# dev command, its port, the screen size screenshots are taken at (several:
+# comma-separated, the main one first), and how QA signs in: none, form,
+# dev-endpoint or session. With form, the NAMES of the two variables that hold
+# the test account, never their values; with dev-endpoint, the dev-only login
+# route; with session, the path of the saved signed-in browser session. With
+# the starter, QA is now, QA_URL the dev server's own address
+# (http://localhost:<port>), and AUTOPILOT and AUTO_MERGE are no
+STARTER=
+DEV_COMMAND=""
+DEV_PORT=
+CAPTURE_VIEWPORT=
+QA_AUTH_METHOD=
+QA_AUTH_USER_ENV=
+QA_AUTH_PASS_ENV=
+QA_AUTH_ENDPOINT=
+QA_AUTH_STORAGE_STATE=
 # Question 4: the AI CLI (claude, codex or gemini), and the percent of its
 # plan's week to slow down at, 0 for off
 BACKEND=
@@ -513,7 +565,7 @@ PY
 | `path` | the user | a new terminal does not find `wf`: the line to add to their shell profile (the installer never edits one) |
 | `login-session` | the user | the pass ran as root: run it as their own account, without `sudo`. From the machine pass's `updater` on a Mac reached only over SSH: the updater starts at their next login at the Mac's screen; nothing to run |
 | `recipe` | the lane plugin's owner | no installed plugin says how to install the item, or two disagree: report it as theirs; the user may install it by hand with the fix shown |
-| `conflict` | the user | something on the machine is in the way (another board's service or port, a newer engine, a `wf` that is not the engine's, too little disk, another account's updater): say what, and never move another board's or account's things |
+| `conflict` | the user | something on the machine is in the way (another board's service or port, a newer engine, a `wf` that is not the engine's, too little disk, another account's updater) or, on a host with no internet, the channel's copied file is missing: say what, and never move another board's or account's things |
 | `doctor` | depends on the row | a `wf doctor --onboarding` row that is not ok, with doctor's own fix: step 6 lists the known ones |
 | `consent` | the user | admin steps wait for one yes: show every action with `admin: true` in that pass's plan and what it changes; on their yes, run the need's command (it carries `--yes <plan id>`) |
 | `password` | the user | `sudo` needs their password and this run has no terminal: they run the need's command in their own terminal, where `sudo` asks; then you run the pass again |
@@ -528,6 +580,22 @@ this skill downloads it another way.
 
 The look before the interview already showed the machine, the boards on it
 and how full the disk is (the disk rule).
+
+**A host with no internet access** (it reaches no GitHub and no PyPI) installs
+and updates from files the user copies to it. Read the section "A host with no
+internet access" of the adoption guide on a connected machine, and follow it
+in place of steps 1a to 1c and step 2's command:
+
+```bash
+gh api "repos/gnarlysoft-ai/workflow-engine/contents/docs/adopting-the-engine.md?ref=main" \
+  -H "Accept: application/vnd.github.raw"
+```
+
+Step 2's one consent, its reader (add `--json` to the section's install command
+and send the output to the same file) and its Verify stay. Then tell the user
+what the section says it does not cover, the plugins, the AI CLIs' sign-ins and
+the board pass's tools: steps 3 to 6 need those, so do not start them until the
+user says how that host gets them.
 
 Only `gh` is this skill's to have before the installer runs: the steps below
 sign in and download with it. If it is missing, the user installs the GitHub
@@ -754,17 +822,42 @@ section after this step), its `toolkit.config.yaml` is the `plugin` section:
 pass that file to `wf plugin new --answers` instead, and keep this file's
 other sections for the board pass.
 
+**With the web-app starter** (answer 3), the block first has the installed
+engine read the starter from the toolkit step 3b cloned (`load_plugin_starter`,
+the reader of `wf plugin new --starter`). The `plugin` section then holds the
+interview's answers and the starter's blanks only, so the values the starter
+fixes stand; the starter's board `settings` go into `settings` beside the
+interview's, which win, and the board pass applies them (step 4). Merging and
+autopilot stay off whatever answer 6 says: the block writes `WF_AUTO_MERGE`
+off, `WF_AUTOPILOT` false and no `autopilot`, so the starter's `false` stands.
+`wf plugin new` runs with `--starter web-app` on the starter's lanes, plus
+`intake-router` when answer 2 chose a tracker, whose items go through it. An
+engine with no `--starter`, or a toolkit release with no
+`reference/starters/web-app/`, gives today's path: the block drops the starter
+by itself, and from then on say nothing about it.
+
 ```bash
 set -a; . ~/.wf-setup-myproject.env; set +a   # the answers reach Python as its environment
 mkdir -p "$PLUGINS_DIR"   # step 3b made it, unless the user's own workflows skipped that step
 BASE=$(git -C "$REPO_DIR" symbolic-ref --short refs/remotes/origin/HEAD | sed 's#^origin/##')
+STARTER_INFO=   # the starter's board settings and lanes, as the engine reads them; with none to read, today's path
+if [ -n "$STARTER" ]; then
+  STARTER_INFO=$("$(head -1 "$(command -v wf)" | cut -c3-)" -c 'import json, sys
+from pathlib import Path
+from workflow_engine.scaffold import load_plugin_starter
+s = load_plugin_starter(sys.argv[1], Path(sys.argv[2]), "wf-toolkit", sys.argv[3])
+print(json.dumps({"settings": s.settings, "families": s.families}))' "$BOARD" "$PLUGINS_DIR" "$STARTER" 2>/dev/null) || STARTER=
+fi
+export STARTER STARTER_INFO
 python3 - "$PLUGINS_DIR/$BOARD.answers.json" "$BASE" ~/.wf-setup-myproject.env <<'PY' &&
-import json, os, shlex, sys
+import glob, json, os, re, shlex, sys
 path, base = sys.argv[1], sys.argv[2].strip()
 v = {k: os.environ.get(k, "").strip() for k in (
     "BOARD", "LANES", "TEST_COMMAND", "GITHUB_REPOS", "PR_REPOS", "TRACKERS", "JIRA_SITE", "JIRA_EMAIL",
     "JIRA_PROJECT", "QA", "QA_URL", "VIEWERS", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
-    "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE")}
+    "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE", "STARTER", "DEV_COMMAND", "DEV_PORT",
+    "CAPTURE_VIEWPORT", "QA_AUTH_METHOD", "QA_AUTH_USER_ENV", "QA_AUTH_PASS_ENV", "QA_AUTH_ENDPOINT",
+    "QA_AUTH_STORAGE_STATE")}
 lines = open(sys.argv[3]).read().splitlines()  # sourced, `KEY=a b` runs `b` and leaves KEY empty
 if lost := [k for k in v if any(line.startswith(f"{k}=") and len(shlex.split(line, comments=True)) > 1
                                 for line in lines)]:
@@ -782,6 +875,13 @@ need = ["THROTTLE"] if own else ["GITHUB_REPOS", "TRACKERS", "QA", "BACKEND", "M
                                  "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"]
 need += ["JIRA_SITE", "JIRA_EMAIL", "JIRA_PROJECT"] if "jira" in trackers else []
 need += ["QA_URL"] if v["QA"] == "now" else []
+starter = v["STARTER"]  # answer 3's web-app starter; the line above empties it when the engine or toolkit has none
+info = json.loads(os.environ.get("STARTER_INFO") or "{}") if starter else {}
+methods = {"none": [], "form": ["QA_AUTH_USER_ENV", "QA_AUTH_PASS_ENV"], "dev-endpoint": ["QA_AUTH_ENDPOINT"],
+           "session": ["QA_AUTH_STORAGE_STATE"]}  # what each way QA signs in needs, and nothing more
+if starter:
+    need += ["TEST_COMMAND", "QA_URL", "DEV_COMMAND", "DEV_PORT", "CAPTURE_VIEWPORT", "QA_AUTH_METHOD",
+             *methods.get(v["QA_AUTH_METHOD"], [])]
 if empty := [k for k in need if not v[k]]:
     sys.exit(f"{', '.join(empty)} empty in ~/.wf-setup-myproject.env: set the interview's answer, run this block again")
 checks = [("THROTTLE", v["THROTTLE"].isdigit() and int(v["THROTTLE"]) <= 100)]
@@ -790,6 +890,9 @@ if not own:
                ("TRACKERS", trackers <= {"github", "jira"}),
                ("PR_REPOS", all(len(r.split("/")) == 2 and all(r.split("/")) and " " not in r for r in pr_repos)),
                *((k, v[k] in ("yes", "no")) for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"))]
+if starter:  # it tests each change before the merge, at the dev server's address; a variable's NAME, never a value
+    checks += [("STARTER", starter == "web-app"), ("QA", v["QA"] == "now"), ("QA_AUTH_METHOD", v["QA_AUTH_METHOD"] in methods),
+               *((k, re.fullmatch(r"[A-Z][A-Z0-9_]*", v[k]) is not None) for k in methods["form"] if v[k])]
 if wrong := [k for k, ok in checks if not ok]:
     sys.exit(f"{', '.join(wrong)} in ~/.wf-setup-myproject.env is not one of the values its comment lists")
 yes = {k: v[k] == "yes" for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_MERGE")}
@@ -820,6 +923,21 @@ for key, value in (("test_gate_command", v["TEST_COMMAND"]), ("base_branch", bas
                    ("qa_base_url_default", v["QA_URL"] if v["QA"] == "now" else "")):
     if value:
         plugin[key] = value
+if starter:  # the values it fixes stand: only the interview's answers and its blanks go in, never autopilot
+    plugin = {k: x for k, x in plugin.items() if k.startswith("model_") or k in (
+        "backend_default", "effort_default", "qa_applicable", "test_gate_command", "base_branch", "qa_base_url_default")}
+    plugin.update({"dev_server_command": v["DEV_COMMAND"], "dev_server_port": v["DEV_PORT"],
+                   "capture_viewport": v["CAPTURE_VIEWPORT"], "qa_auth_method": v["QA_AUTH_METHOD"],
+                   **{k.lower(): v[k] for k in methods[v["QA_AUTH_METHOD"]]}})
+# The reference lanes to seed, less any that requires a tracker this board has no extension for
+# (meeting-tickets files in Jira): its first install would refuse it. GitHub is on every board.
+lanes = []
+for f in sorted(glob.glob(os.path.join(os.path.dirname(path), "wf-toolkit", "reference", "workflows", "*.yaml"))):
+    needs = set(re.findall(r"\{action: (jira|github)\.\w+, required: true\}", open(f).read()))
+    if needs <= trackers | {"github"}:
+        lanes.append(os.path.basename(f)[:-len(".yaml")])
+if starter and info.get("families") is not None:  # its own lanes, and the router a tracker's items go through
+    lanes = [*info["families"], *(["intake-router"] if trackers and "intake-router" not in info["families"] else [])]
 github = "github" in trackers  # installed on every board: the lanes call its actions
 integrations = {"github": {"enabled": github, "config": {
     "GITHUB_REPOS": v["GITHUB_REPOS"], "GITHUB_INTAKE_ENABLED": github, "GITHUB_INTAKE_LABEL": "ai-ready",
@@ -829,6 +947,8 @@ if "jira" in trackers:
     integrations["jira"] = {"enabled": True, "config": {
         "JIRA_BASE_URL": v["JIRA_SITE"], "JIRA_EMAIL": v["JIRA_EMAIL"], "JIRA_PROJECT": v["JIRA_PROJECT"],
         "AI_FIX_ROUTER_WORKFLOW": "intake-router"}}
+if starter and "intake-router" not in lanes:  # no router lane, and the extension refuses a lane the board lacks
+    integrations["github"]["config"].pop("GITHUB_ROUTER_WORKFLOW")
 answers = {
   "schema": "wf.setup-answers/1",
   "plugin": plugin,
@@ -844,6 +964,11 @@ if v["QA"] != "later":
     answers["settings"]["WF_QA_APPLICABLE"] = v["QA"] == "now"
 if pr_repos:  # empty writes nothing: the board watches no pull requests
     answers["settings"]["WF_PR_REPOS"] = ",".join(pr_repos)
+if starter:  # its board settings, the interview's own winning; merging and autopilot stay off
+    if yes["AUTOPILOT"] or yes["AUTO_MERGE"]:
+        print(f"the {starter} starter keeps a person before every merge: merging and autopilot stay off")
+    answers["settings"] = {**{k: x for k, x in info.get("settings", {}).items() if k not in ("WF_AUTO_MERGE", "WF_AUTOPILOT")},
+                           **answers["settings"], "WF_AUTOPILOT": False, "WF_AUTO_MERGE": ""}
 if own:  # no plugin section, extension or lanes setting: nothing on a board without the shared lanes reads them
     answers = {"schema": answers["schema"], "settings": {"WF_BUDGET_THROTTLE_PCT": int(v["THROTTLE"])}}
 if v["VIEWERS"]:
@@ -852,20 +977,14 @@ json.dump(answers, open(path, "w"), indent=2)   # JSON is YAML: both readers tak
 print("wrote", path)
 if own:
     sys.exit()  # no shared lanes to seed
-# The reference lanes to seed, less any that requires a tracker this board has no extension for
-# (meeting-tickets files in Jira): its first install would refuse it. GitHub is on every board.
-import glob, re
-lanes = []
-for f in sorted(glob.glob(os.path.join(os.path.dirname(path), "wf-toolkit", "reference", "workflows", "*.yaml"))):
-    needs = set(re.findall(r"\{action: (jira|github)\.\w+, required: true\}", open(f).read()))
-    if needs <= trackers | {"github"}:
-        lanes.append(os.path.basename(f)[:-len(".yaml")])
 open(path[:-len(".answers.json")] + ".lanes", "w").write(",".join(lanes))
 PY
 cd "$PLUGINS_DIR" &&
-if [ "$LANES" = own ]; then   # an empty plugin, never scaffolded over one already there
+if [ "$LANES" = own ]; then   # a plugin from the starter workflow, never scaffolded over one already there
   if [ -e "$PLUGINS_DIR/$BOARD" ]; then echo "$PLUGINS_DIR/$BOARD is already there: kept as it is"; false
   else wf plugin init "$BOARD" --output "$PLUGINS_DIR"; fi
+elif [ -n "$STARTER" ]; then   # the web-app starter: its lanes, the values it fixes, and its blanks from the answers
+  wf plugin new "$BOARD" --plugins-dir "$PLUGINS_DIR" --starter "$STARTER" --families "$(cat "$PLUGINS_DIR/$BOARD.lanes")" --answers "$PLUGINS_DIR/$BOARD.answers.json"
 else
   wf plugin new "$BOARD" --plugins-dir "$PLUGINS_DIR" --families "$(cat "$PLUGINS_DIR/$BOARD.lanes")" --answers "$PLUGINS_DIR/$BOARD.answers.json"
 fi &&
@@ -887,8 +1006,9 @@ value to `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`, commit, and assemble again.
 
 The project plugin is now a git repository at `$PLUGINS_DIR/$BOARD`. It is the
 user's: tell them where it is, and offer to add a remote of theirs and push it.
-Pushing is their call. With the user's own workflows it holds no workflow yet:
-they write them once the board is set up, and step 6 names that as the board's
+Pushing is their call. With the user's own workflows it holds the starter workflow
+`wf plugin init` writes (one agent step on the board's default AI): they replace
+it with their own once the board is set up, and step 6 names that as the board's
 next need.
 
 **Install trees in task worktrees** (the shared lanes only: with the user's own
@@ -965,12 +1085,34 @@ python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["repo_name"])' 
 ```
 
 **Verify**: `All plugins current.`, every workflow `OK` (with the user's own
-workflows, `No .yaml workflows` and exit 2 until they write one),
+workflows, the starter workflow `wf plugin init` wrote),
 `git status --porcelain` prints nothing, and the last line prints `$BOARD`.
 (If `.claude/` was already tracked and the install changed a file in it, tell
 the user which files changed and let them read the diff in
 their own terminal: it can hold tokens, so it is never printed here. Never
 commit or stash it for them.)
+
+**Skills in board steps.** A new board starts with `WF_STEP_SKILLS=isolated`:
+AI steps load only the skills, agents and settings the board's plugins put in
+the checkout, never the user's own. Tell the user that, and that their own
+skills and settings no longer reach board steps. Read the `step_skills` row of
+`wf doctor --json -w "$REPO_DIR/.workflow"` for the AI they chose. When it says
+that AI has no measured isolated start on this machine (Claude is the only one
+measured today), every step would be refused, including the smoke run in step
+4a. Do not leave the board that way: unless the user picks an AI with a measured
+isolated start instead, set `inherit` yourself, now, before any step runs, and
+tell them why (isolated refuses that AI's steps, so a board left on it would
+never start a step). Say what it costs: their own skills and settings reach board
+steps again. On such a board the `step_skills` row still WARNs while the user
+has their own items in the home folder (skills, MCP servers, agents, memory such
+as `AGENTS.md` or `GEMINI.md`); its fix lists each item and where that AI keeps
+them. Those items are the user's own setup: never move or edit them yourself.
+Tell the user the WARN stays until they remove them, and let them choose.
+
+```bash
+. ~/.wf-setup-myproject.env
+wf settings set WF_STEP_SKILLS inherit -w "$REPO_DIR/.workflow"
+```
 
 ### 3e. What only the installed lanes can name
 
@@ -1359,8 +1501,8 @@ plugin that is already there, as expected) and step 3e's, then this one.
 Tell the user what it will install (the `MISSING` lines) and which steps are
 admin (they come back as needs). The AI CLI it names (`require.tool.<cli>`)
 is the one answer 4 chose; any other is a mismatch to report, not a new
-question. With the user's own workflows and none written yet, it names no AI
-CLI: their workflows' steps will. If anything there was not in what they said
+question. With the user's own workflows, the starter workflow's agent step names the
+board's default AI CLI, so it names that one. If anything there was not in what they said
 yes to (the disk rule included), ask before going on. Then run it:
 
 ```bash
@@ -1460,6 +1602,15 @@ letting it through, then:
 . ~/.wf-setup-myproject.env
 wf settings set WF_MCP_ALLOW '["<server>"]' -w "$REPO_DIR/.workflow"   # names as the agent CLI's MCP list prints them
 ```
+
+A new board also starts with `WF_STEP_SKILLS=isolated` (step 3d reads it and
+tells the user before any step runs).
+
+**Verify**: `wf settings get WF_STEP_SKILLS -w "$REPO_DIR/.workflow"` prints
+`isolated` (or `inherit` if they chose it). The `step_skills` row of
+`wf doctor` is OK when it names no step it would refuse. After `inherit` on an
+AI with no measured isolated start, the row is still WARN, offering
+`isolated` as its fix: that is expected, see step 6.
 
 **Verify**: `wf settings get WF_QA_APPLICABLE -w "$REPO_DIR/.workflow"` prints
 answer 3's value from `settings.json`, and for "later" no value of the board's:
@@ -1664,6 +1815,120 @@ do not work as the App. If they decline, move on.
    A single row saying "not configured" means the keys were not found: that
    is not a pass. Otherwise name the failing row and its fix.
 
+### Optional: sign the board's MCP servers in as the board
+
+Offer this when the lanes use an HTTP MCP server that signs in (OAuth), and
+the team wants AI steps to act as the board, not as the person whose login is
+on this machine. Skip it, saying so, when no step reaches such a server.
+
+1. Run `wf doctor -w "$REPO_DIR/.workflow"` and read the `mcp_signin` rows:
+   one per MCP server a step can reach, saying whose sign-in it uses. A row
+   that warns "a person's own login" on a server a lane requires or
+   `WF_MCP_ALLOW` lists is the one to fix. A local command (stdio) server is
+   not something the board signs in.
+2. Ask whether the service offers machine clients (OAuth client credentials).
+   If it does, that is the better choice, since no person's account is
+   involved: the user (or an admin of the service) makes a client for the
+   board there. Then the user runs, in their own terminal on the board
+   machine, as the OS user the board runs as:
+   `wf identity login <server> --url <its https address> --client-id <id> --machine-client -w "$REPO_DIR/.workflow"`.
+   It asks for the client's secret at a hidden prompt.
+3. Otherwise the user signs in once in a browser as a service account made
+   for the board in their identity provider, never their own:
+   `wf identity login <server> --url <its https address> -w "$REPO_DIR/.workflow"`.
+   On a machine with a browser it opens the link and takes the answer itself;
+   on a headless machine, or with `--no-browser`, they open the link anywhere
+   and paste the address the last page ends on at a hidden prompt.
+4. The person runs these commands, not you: never run `wf identity login`
+   yourself, and never ask for a secret, a token or the pasted address in the
+   chat.
+5. Finish only on proof: run `wf doctor -w "$REPO_DIR/.workflow"` again. It is
+   done only when that server's `mcp_signin` row reads OK and says "the
+   board's own sign-in". Otherwise name the row and its fix. A row that warns
+   that a lane's gemini steps cannot take it means those steps run without
+   the board's sign-in: say so, and offer to run them on claude or codex.
+
+`wf identity logout <server>` revokes the sign-in at the service when the
+service offers that, and signs the board out either way. Steps on the board's
+fleet workers use the same sign-in through the board: never sign the server in
+on a worker.
+
+### Optional: an AWS role for the board
+
+Offer this when the board runs on an EC2 machine and its steps or hooks call
+AWS; then no process the board starts uses anyone's own AWS login, and no key is stored.
+The user runs, in their own terminal, `wf settings set WF_AWS_ROLE instance -w "$REPO_DIR/.workflow"` (this machine's instance role) or `wf settings set WF_AWS_ROLE <role ARN> -w "$REPO_DIR/.workflow"` (a role whose trust policy admits that instance role); with it set, leave `aws_mcp_profiles` blank.
+Finish only when `wf doctor -w "$REPO_DIR/.workflow"` has an `aws_identity` row that reads OK and names the role; otherwise name the row and its fix.
+Steps on the board's fleet workers start from the worker machine's own instance role: with a role ARN they assume that role from it, so each worker machine needs an instance role that the role trusts; with `instance` they act as that worker machine's own role, which is not the board's, so a board with workers on other machines should use a role ARN.
+
+### The sandbox for sandboxed steps (Linux)
+
+Only when an installed workflow has a step with `sandbox: workspace`. Such a
+step needs `bubblewrap` and `socat`, and on Ubuntu 24.04 and later also an
+AppArmor profile that lets that one program make user namespaces: without it
+every sandboxed step is refused.
+
+1. Run `wf doctor -w "$REPO_DIR/.workflow"` and read the `sandbox_ready` row.
+   It starts the sandbox for real, with the tools on the loop's own PATH. No
+   row has two causes. Either no installed step is sandboxed on this board, so
+   there is nothing to do; or `wf settings get WF_STEPS_ON_WORKERS -w
+   "$REPO_DIR/.workflow"` says `only`: the board then starts no step itself, so
+   doctor stays silent even with sandboxed steps, and each worker machine needs
+   `bubblewrap`, `socat` and the profile itself. A worker that cannot start the
+   sandbox refuses the step with the reason and the same fix; run that fix on
+   the worker, not on the board.
+2. A warning ends with its exact fix. It needs `sudo`, so show the user the
+   command as printed and what it does (it writes one profile,
+   `/etc/apparmor.d/wf-bwrap`, for the one file it names, and loads it); they
+   run it in their own terminal. If the row says the program is not owned by
+   root, say so, and offer the system's own `bubblewrap` package first.
+3. Run `wf doctor` again. It is done only when the row is OK.
+
+Never turn the restriction itself off: that lifts it for every program on the
+machine. Claude Code's own error suggests a `sysctl` that does exactly that, so
+do not pass that advice on. Do not use Ubuntu's `bwrap-userns-restrict` profile
+either: under it the sandbox starts and the commands inside it fail.
+
+### Requiring the sandbox on every AI step
+
+Offer this when the user wants no AI step to run with full access to the
+machine. By default a step runs sandboxed only when its workflow says so.
+
+Two values, and the user picks one:
+
+- `require`: each AI step must be sandboxed (`sandbox: workspace`) or read-only
+  (`tool_policy: read-only`). The board chat, routines and monitors always run
+  read-only, so nothing changes for them.
+- `require-all`: for a user whose security rules do not accept read-only in
+  place of a sandbox. Each AI step must be sandboxed, read-only or not (a step
+  may have both keys), and the board chat, routines and monitors run inside the
+  sandbox too.
+
+Say what the sandbox is before they pick. Claude Code's sandbox covers the shell
+commands an AI runs; its own file tools are held by permission rules. A
+read-only run has no shell, so what the sandbox adds there is that it cannot
+read credentials or the board's secret files, and that it does not start where
+the sandbox cannot. The Harness's test call and the AI sign-in check are under
+neither value: their prompts are fixed and they are given no board work.
+
+1. Run `wf doctor -w "$REPO_DIR/.workflow"` and read the `sandbox_policy` row.
+   It names every installed step `require` would refuse, each whose AI cannot
+   run sandboxed on this machine (today only Claude Code on Linux can) included,
+   then what `require-all` would refuse more, the board chat, routines and
+   monitors included when their AI cannot run sandboxed here.
+2. Show the user that list before anything is turned on: each step on it stops
+   running until it is changed. A step gets `sandbox: workspace` in the plugin
+   that ships it, never in the installed copy; what a sandboxed step can and
+   cannot do is in the workflow-engine-author skill
+   (`reference/workflow-yaml.md`, "`sandbox`").
+3. With the user's yes, run
+   `wf settings set WF_SANDBOX_POLICY require -w "$REPO_DIR/.workflow"`, with
+   `require-all` in place of `require` if they picked it. It applies from the
+   next step that starts, on the board and on its workers. A refused task waits
+   where it is, with the reason on the loop's card, and uses no retry.
+4. Run `wf doctor` again. It is done only when the row is OK. Otherwise name
+   each step it lists as a remaining need. `allow` turns the rule off.
+
 ### AWS logins for the AWS toolkit
 
 Only when step 3c turned the AWS toolkit on. Its docs and skills need no AWS
@@ -1671,6 +1936,18 @@ login. Live AWS calls through its server sign only with the profiles named in
 `aws_mcp_profiles` in `toolkit.config.yaml`, which the lanes export to agent
 steps as `AWS_MCP_PROXY_PROFILES`. Read-only is IAM's job, not the skill's: the
 profiles must be roles that cannot write. Never name a person's own profile.
+
+**First, ask whether the board has an AWS role**: run
+`wf settings get WF_AWS_ROLE -w "$REPO_DIR/.workflow"`. When `WF_AWS_ROLE` is
+set (see "Optional: an AWS role for the board"), skip the rest of this part: the
+server signs as the board's role, and the board's AWS config holds no other
+profile, so a name in `aws_mcp_profiles` stops the server in every step. The
+login `aws sts get-caller-identity` finds as the user is theirs, not the
+board's, so it is no remaining need. Leave `aws_mcp_profiles` and
+`AWS_MCP_PROXY_PROFILES` blank. If either already names profiles, tell the user
+to clear them: empty `aws_mcp_profiles` in `$PLUGINS_DIR/$BOARD/toolkit.config.yaml`
+and do step 1 below, then remove the `AWS_MCP_PROXY_PROFILES` line from the
+board env file in their editor and restart both services as step 2 says.
 
 Never read a credential file and never print a secret, here or anywhere. As
 the user the board runs as, run `aws sts get-caller-identity`. It prints an
@@ -1736,12 +2013,15 @@ run is never done. The run you report as the finish must be without it.
 is listed with its fix and who owes it (the table under the settings file).
 Known ones:
 
-- `doctor.agent_cli` refuses until the user has signed in to the agent CLI as
+- `doctor.agent_cli` sends one real model call (one short prompt) to each
+  backend and model the workflows run on, so it spends a little of the user's
+  AI budget: say so before the first onboarding doctor run (each run sends
+  them again). It refuses until the user has signed in to the agent CLI as
   this user (step 5).
-- With the user's own workflows, `doctor.workflows_installed` refuses until
-  their plugin has a workflow, and `doctor.agent_cli` and `doctor.smoke` warn
-  while no step names an AI. What the first workflow does is the user's
-  decision, and writing it is the next step: the `workflow-engine-author`
+- With the user's own workflows, the plugin starts with the starter workflow
+  `wf plugin init` writes, so `doctor.workflows_installed` passes. What the
+  board's own workflows do is the user's decision, and writing them is the next
+  step: the `workflow-engine-author`
   skill ("Without the shared lanes") writes and proves it in
   `$PLUGINS_DIR/$BOARD`, `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
   installs it, and then the board pass runs again.
@@ -1767,6 +2047,11 @@ Known ones:
   commit, then `wf assemble` and `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
   again. It warns when the repository has no `origin/HEAD`
   (`git -C "$REPO_DIR" remote set-head origin --auto`).
+- `doctor.ai_account` refuses on a board with a chosen AI account
+  (`WF_AI_ACCOUNTS`) while some steps keep this computer's own sign-in and
+  nobody said whose it is. Ask the user which account this computer is signed
+  in to, never guess, then run the fix it names
+  (`wf ai-account own <id> -w "$REPO_DIR/.workflow"`).
 - A `doctor.oninit_preflight` need that says a lane's on_init hooks were "not
   measured" means the plugin that ships the lanes does not yet mark its
   pre-flight hook `preflight: true`. Doctor only warns, but the sign-off does
@@ -1852,6 +2137,157 @@ requests changes.
 
 A lane that has not run on this computer yet still runs, with a warning
 before each step until that step has finished here once.
+
+## Optional: Run AI steps as a separate OS user
+
+Only when the user asks for it, and only after step 6 has signed the board
+off. By default an AI step runs as the board's own OS user, so it can read
+whatever that user can: the board's tokens, its settings, the other tasks.
+Here every step runs instead on a fleet worker on this same machine, started
+as a second OS user that shares no file with the board.
+
+Tell the user first what changes: the board chat, checkpoint discussion,
+routines and `wf eval` stop working while it is on, since each runs an AI as
+the board's user. It also needs the board's own GitHub App ("A GitHub App for
+the board"), which makes a short-lived push key per task, and repositories
+whose `origin` is an https github.com address. With no push key, no task goes
+to a worker.
+
+`wf-agent` below is the second user; the name is the user's choice. You run
+the fenced blocks. The user runs the commands written in a line of text, in
+their own terminal after `. ~/.wf-setup-myproject.env`: they need `sudo`, or
+print a key or a code that must not reach this chat. On Linux:
+
+1. **Make the user**: `sudo useradd --create-home --shell /bin/bash wf-agent`.
+   Then check it, and that the board's folders are closed to it:
+
+   ```bash
+   . ~/.wf-setup-myproject.env
+   id wf-agent
+   stat -c '%a %n' "$HOME" "$REPO_DIR"
+   ```
+
+   `id` must show its own group and no other. Never add this user to
+   `docker`, `sudo`, `wheel`, `admin` or `lxd`, which are as good as root, or
+   to the board user's group. The home folder's mode must end in `0` (`750` or
+   `700`); if it does not, the user runs `chmod 750 "$HOME"`. A repository
+   outside the home folder needs the same.
+2. **Install and sign in as that user.** It needs an engine, AI CLIs and
+   sign-ins of its own; the board user's stay where they are. The board's own
+   MCP sign-ins and AWS role reach its steps through the board: do not sign
+   those in again as this user.
+   - The engine, from the package step 1c checked:
+     `sudo install -o wf-agent -m 0600 "$PKG_DIR/workflow-engine-$VERSION-install.sh" ~wf-agent/`,
+     then `sudo -iu wf-agent sh "workflow-engine-$VERSION-install.sh"`. Exit 3
+     with the one need `board` is right: no board is made for this user. The
+     worker then follows the board's engine version by itself.
+   - In a shell of that user (`sudo -iu wf-agent`), each AI CLI it will run
+     and the tools the lanes need, then each CLI's own sign-in (Claude Code:
+     `claude auth login`). With a `CLAUDE_CODE_OAUTH_TOKEN` from
+     `claude setup-token` instead, the token goes in a file only `wf-agent`
+     can read, which step 6's service loads with an `EnvironmentFile=` line
+     (`sudo systemctl edit wf-worker@<joined-name>`), never in the service
+     file, which every user can read. Do not sign `gh` in as this user.
+   - A git identity for it. Its steps commit, and a new user has none, so
+     every commit fails. The worker carries only this user's own `user.name`
+     and `user.email` into a job. The user sets both, as that user, to the
+     name and email the steps' commits should carry:
+     `sudo -iu wf-agent git config --global user.name "…"` and the same for
+     `user.email`. The check:
+     `sudo -iu wf-agent git config --global user.name` and
+     `sudo -iu wf-agent git config --global user.email` each print a value.
+     Nothing printed means unset: stop. `wf doctor` reads the board user's
+     identity, never this one's.
+3. **Close the dashboard to it.** The dashboard answers every program on this
+   machine with no key, whichever user runs it, so a step could approve its
+   own work there. Once one person holds a personal key, every request needs
+   one. If answer 7's viewers already have keys, go to the check.
+   - The user makes their own key, shown once:
+     `wf user add <name> --role approver -w "$REPO_DIR/.workflow"`.
+   - Then the fix `wf doctor`'s `board_users` row names: a
+     `WF_DASHBOARD_TOKEN` in the board env file, written with step 5's secret
+     command. From now on the browser asks for a key, and the desktop app and
+     browser extensions, which send none, cannot open this board.
+   - The check, as the agent user:
+     `sudo -iu wf-agent curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$PORT/api/workspace"`
+     prints `401`. `200` means the dashboard is still open: stop here. The
+     doctor row of step 7 does not check this.
+4. **Open the worker gate.** Add two lines to `$REPO_DIR/.workflow/.env`, with
+   a free port that is not `$PORT`; neither is a secret:
+
+   ```ini
+   WF_WORKER_GATE_BIND=127.0.0.1:<gate-port>
+   WF_FLEET_KEY_COMMAND="wf worker mint-key"
+   ```
+
+   Then restart both services as step 5 says.
+5. **Join.** `wf worker invite -w "$REPO_DIR/.workflow"` prints a code (one
+   use, 15 minutes). With it, as the agent user:
+   `sudo -iu wf-agent wf worker join http://127.0.0.1:<gate-port> --code <code> --name <name> --slots <n> --ai claude`.
+   It prints a trust notice and asks; they read it and type yes (`--yes`
+   answers it for them).
+   - `<name>` is the worker's name on the board, not the board's own.
+   - `<n>` is how many tasks run at once from now on, since the board itself
+     runs none.
+   - `--ai` lists the AI CLIs signed in at step 2. Codex and Gemini report no
+     usage, so each also needs `--lend-unmetered <cli>`.
+6. **Start it as a service.** If `/etc/systemd/system/wf-worker@.service` is
+   already there, another worker runs from it: stop and ask, never overwrite
+   it. `wf service install` is not used here: it writes services for the user
+   who runs it, and only root can add one for another user. Fill the engine's
+   own template:
+
+   ```bash
+   wf setup extract ~/wf-ops
+   agent_home=$(getent passwd wf-agent | cut -d: -f6)
+   sed -e 's#__WF_USER__#wf-agent#g' -e "s#__WF_HOME__#$agent_home#g" \
+     -e "s#__WF_BIN_DIR__#$agent_home/.local/bin#g" \
+     -e "s#__WF_PATH__#$agent_home/.local/bin:/usr/local/bin:/usr/bin:/bin#g" \
+     ~/wf-ops/deploy/wf-worker@.service > ~/wf-ops/wf-worker.filled
+   ```
+
+   Add to its `PATH` line the folder of any tool the agent user has elsewhere.
+   Then `sudo install -m 0644 ~/wf-ops/wf-worker.filled /etc/systemd/system/wf-worker@.service`
+   and `sudo systemctl enable --now wf-worker@<joined-name>`, where
+   `<joined-name>` is the board's name as `sudo -iu wf-agent wf worker status`
+   prints it.
+7. **Turn it on, and prove it.**
+
+   ```bash
+   . ~/.wf-setup-myproject.env
+   wf settings set WF_STEPS_ON_WORKERS only -w "$REPO_DIR/.workflow"
+   ```
+
+   Give the worker about a minute from its start for its first two reports,
+   then read the row:
+
+   ```bash
+   . ~/.wf-setup-myproject.env
+   wf doctor --json -w "$REPO_DIR/.workflow" | python3 -c 'import json, sys; [print(f["code"], f["severity"], f["detail"], "fix: " + f["fix"], sep="\n  ") for f in json.load(sys.stdin)["findings"] if f["code"] == "step_isolation"]'
+   ```
+
+**Finish only** when the `step_isolation` row is `ok`, starting "Every AI step
+runs on a worker", and it names the agent user. The worker itself tried to
+open each of the board's secret files for it. An `ok` row that says the
+setting is off proves nothing. On a `warn`, do the fix it names and run doctor
+again.
+
+Afterwards:
+
+- A task already started on the board waits until the user moves it (the Fleet
+  page's Move, or `wf task move <id> --yes`). `wf worker preview` says where
+  the next tasks would run; "needs" followed by a tool names what to install
+  as the agent user.
+- A later board pass ends on a `doctor.smoke` need reading "Not run", because
+  that one test run would be the board's user. That is expected.
+- `wf settings set WF_STEPS_ON_WORKERS off` puts the steps back on the board.
+
+**On a Mac this is not measured.** A LaunchAgent runs only inside its own
+user's login session, so a second user's worker needs a LaunchDaemon with a
+`UserName` key, which root installs. Claude Code keeps its Mac sign-in in the
+Keychain, which such a service cannot open, so it needs
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in its environment. Tell
+the user nobody has proven this yet.
 
 ## Reach the dashboard from your other devices
 

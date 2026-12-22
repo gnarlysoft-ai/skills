@@ -63,7 +63,9 @@ The engine is not only for code. Anything you can describe as states, steps and 
 
 **Every agent step needs a prompt template.** The engine looks in the workflow's own prompts directory first, then `<board>/prompts/<agent>.md` (`--prompts` overrides both). A missing template fails the step when it is dispatched, not when the workflow loads.
 
-**A new board's AI steps reach only the MCP servers it requires** (`wf init` writes `WF_MCP_ALLOW=[]`). Add one with `wf settings set WF_MCP_ALLOW '["<server>"]' -w .workflow`. Claude Code and Gemini CLI enforce the list; Codex has no allowlist flag, so it does not, and `wf doctor` warns.
+**A new board's AI steps reach only the MCP servers the board requires** (`wf init` writes `WF_MCP_ALLOW=[]`). Add one with `wf settings set WF_MCP_ALLOW '["<server>"]' -w .workflow`; a workflow or a step keeps it to fewer with `mcp: [<server>]`, and under an `mcp:` only its own workflow's required servers are added. Claude Code and Gemini CLI enforce the list; Codex has no allowlist flag, so it does not, and `wf doctor` warns.
+
+**A new board's AI steps also load only the board's own skills, agents and settings** (`wf init` writes `WF_STEP_SKILLS=isolated`), so the user's own skills do not reach a step. `wf settings set WF_STEP_SKILLS inherit -w .workflow` lets them in; Codex and Gemini steps have no measured isolated start and are refused until it is `inherit`.
 
 ---
 
@@ -178,7 +180,7 @@ wf dashboard -w .workflow                # http://127.0.0.1:8787; --port to chan
 
 The dashboard also serves a versioned API for other programs at `/api/v1`. `<url>/api/v1/` and `<url>/api/v1/contract.md` (`<url>` is the dashboard's address) explain it with no key.
 
-- **Apps.** `wf app invite <app-name> --scopes read -w .workflow` makes a one-use pairing code (`--scopes read,act` to act, under the board's automation rules). `wf app list -w .workflow` lists the paired apps, and `wf app remove <app-name> -w .workflow` cuts one off.
+- **Apps.** `wf app invite <app-name> --scopes read -w .workflow` makes a one-use pairing code (`--scopes read,act` to act, under the board's automation rules; add `comment` to post on a task's thread). `wf app list -w .workflow` lists the paired apps, and `wf app remove <app-name> -w .workflow` cuts one off.
 - **MCP.** `wf mcp serve -w .workflow` is MCP for an AI client on this machine. The board pass registers it at user scope with each AI CLI the lanes run (Claude Code, Codex, Gemini CLI), as `board`; the contract's "Local MCP" has each CLI's command. Remote clients use `<url>/api/v1/mcp` with a key.
 - **Events.** `GET /api/v1/events` streams them. For webhooks: `wf webhook add <url> -w .workflow`, `wf webhook list -w .workflow`, `wf webhook test <id> -w .workflow` and `wf webhook deliveries -w .workflow`.
 
@@ -299,7 +301,7 @@ my-plugin/
 
 **Three ways to start one:**
 
-- `wf plugin new <name> --toolkit wf-toolkit` — a project plugin on top of a shared toolkit: it clones the toolkit's reference workflows and writes a `toolkit.config.yaml` from the toolkit's config schema. This is how most production boards are built: the toolkit ships the mechanism, the project plugin ships the values.
+- `wf plugin new <name> --toolkit wf-toolkit` — a project plugin on top of a shared toolkit: it clones the toolkit's reference workflows and writes a `toolkit.config.yaml` from the toolkit's config schema. This is how most production boards are built: the toolkit ships the mechanism, the project plugin ships the values. `--starter <name>` starts it from one of the toolkit's starters (`<toolkit>/reference/starters/<name>`, for example `web-app`): the starter picks the workflows and skills, fixes some values, and names each blank you fill with `--set` or `--answers`.
 - `wf plugin init <name>` — a plugin of your own, no toolkit: `plugin.yaml` and a starter workflow `<name>-starter` (one AI step, then a person approves at `review`) with its prompt. It prints the commands that commit, install and run it.
 - `wf plugin init --extension <name> -o <dir>` — a working extension: a poller, a read action, a connection, settings, a test.
 

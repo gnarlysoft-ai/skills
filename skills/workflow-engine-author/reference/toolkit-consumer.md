@@ -293,6 +293,82 @@ dashboard's memo tab renders — verdict chips, findings with clickable
 `file:line`, screenshots, and any decision questions it wants a human to rule
 on.
 
+### The result on the pull request
+
+QA can put its result on the task's pull request, so a person judges the
+change, and watches the proof videos, without opening the board. Each round
+writes one comment and every later round and re-score updates the same one:
+the verdict, the round and a link to the QA report; with proof videos, also
+the commit they were filmed at, each test case's name, result and video,
+failing ones first, and how many commits landed after the videos while the
+pull request is open.
+
+- **The switch** is the Settings row **"QA result on the pull request"**
+  (`WF_QA_PR_COMMENT`, "Proof videos" group), off by default: it writes to
+  your pull requests and can send recordings to GitHub, so each board turns
+  it on itself. A board made from the `web-app` starter has it on.
+- **The links** go to the board's dashboard: set `qa_dashboard_url` in your
+  `toolkit.config.yaml`, which the lane passes as `WF_QA_DASHBOARD_URL`. With
+  none, the comment names the task instead.
+- **Who can see a video.** A video is uploaded only to a private repository,
+  where everyone who can read the repository can watch it, and an upload
+  cannot be undone. On a public repository, or when the upload is not
+  possible, the comment links to the video on the dashboard, which only
+  people who can open the dashboard can follow.
+- **It needs** the GitHub extension 1.30.0 or newer.
+
+The reference `qa.yaml` runs the hook already. If you own your `qa.yaml`,
+declare the switch in its `env:` and run the hook last among the `post` hooks
+of both `report` and `rescore-report`, with both GitHub actions granted
+without `required: true`, so a board without the extension runs QA as before:
+
+```yaml
+env:
+  WF_QA_DASHBOARD_URL: "{{wf.qa_dashboard_url}}"
+  WF_QA_PR_COMMENT: ""
+
+steps:
+  - name: report
+    hooks:
+      post:
+        # ... the step's other post hooks, then:
+        - command: python3 "$WF_REPO_DIR/.workflow/hooks/qa-pr-comment.py"
+          timeout_seconds: 720
+    uses: [github.upsert_pr_comment, github.upload_attachment]
+```
+
+### Faster later rounds: QA replay
+
+Most tasks take more than one QA round. With replay on, each later round first
+replays the web-page and API tests an earlier round passed, headless and with
+no AI model, and a judge answers each of their yes/no checks. The agent runs
+only the rest: everything replay cannot pass goes back to it, and a replay
+never records a fail. It never replays phone tests, a test whose sign-in mails
+or texts a code, or anything a script cannot see (a mail, a screenshot judged
+by eye, a database read, another person's screen).
+
+It stays off until the board sets two Settings rows: **"QA replay"**
+(`WF_QA_REPLAY`) on, and **"QA judge"** (`WF_QA_JUDGE_ACTION`) naming a judge
+action, whose service then receives the text each check reads, tokens removed.
+It also needs Node.js 18+ and Playwright with Chromium on the machine that
+runs QA (another folder goes in `.env` as `WF_QA_REPLAY_CHECKOUT`):
+
+```bash
+mkdir -p ~/.wf-qa-replay && cd ~/.wf-qa-replay && npm init -y \
+  && npm install playwright && npx playwright install chromium
+python3 <repo>/.workflow/hooks/qa_replay.py check   # says what is missing, and where
+```
+
+The reference `qa.yaml` runs the hook already. If you own your `qa.yaml`, add
+it to `exercise`'s `pre` hooks, right after `record-exercised-build.py`, and
+raise your floor to `wf-toolkit: "^0.8.707"` (the hook first shipped in
+0.8.706; 0.8.707 adds the QA report rows for replayed tests):
+
+```yaml
+        - command: python3 "$WF_REPO_DIR/.workflow/hooks/qa-replay.py"
+          timeout_seconds: 720
+```
+
 ### When the recipes aren't enough
 
 Ship `hooks/resolve-qa-auth.py` (or `resolve-qa-target.py`) in your plugin and
