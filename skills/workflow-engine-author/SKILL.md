@@ -28,7 +28,7 @@ Beside this file:
 To run or debug a board, use the `learn-workflow-engine` skill. To install the
 engine or create a board, use `workflow-engine-setup`.
 
-**Before you rely on anything here:** this skill is written for engine 1.2.93
+**Before you rely on anything here:** this skill is written for engine 1.4.14
 or later (`wf --version`). `wf <command> --help` is the authority on commands
 and flags; if one named here is missing, say so and use what `--help` offers.
 

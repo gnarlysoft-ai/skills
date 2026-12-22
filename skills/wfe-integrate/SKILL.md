@@ -184,7 +184,11 @@ python3 quickstart.py needs-you --key-file board-key.json --json
    person to move a task on the dashboard if someone is there. If none comes,
    report the read proof and say that no event arrived in that time. A test
    task waits in the board's intake, where new work arrives, as from
-   `app:<app-name>`: tell the person, who can discard it on the dashboard.
+   `app:<app-name>`: tell the person, who can discard it on the dashboard. On
+   a board with no intake router it waits, not started, at the first state of
+   the lane it was made in, and nothing on the board asks for it: say so. If
+   `create` says `lane` is required, add `--lane <name>` with one of the lanes
+   it names.
 4. Stop the stream with `kill <the PID you noted>`. Stop only that process.
 
 **Webhooks.** These need someone on the board's machine; without one, use
@@ -268,10 +272,14 @@ Tell the person, briefly:
   the address was a guess from `wf host`, first say that the address may be
   wrong: the code works only on the board that made it. Then ask for a new
   code (step 3).
-- `forbidden_scope`: the person runs `wf app remove <app-name> -w <workspace>`,
-  then invites the app again with `--scopes read,act`.
+- `forbidden_scope`: the key lacks the scope the call needs, `act` or
+  `comment`. The person runs `wf app remove <app-name> -w <workspace>`, then
+  invites the app again with that scope added (`--scopes read,act`, or
+  `read,act,comment`).
 - `needs_person`: the board keeps this gate for a person. Never work around it.
-- `conflict` on create: this board takes no new work from apps. Tell them.
+- `conflict` on create: this board has no lane that takes new work from apps, or
+  more than one intake router. Whoever runs the board fixes that: show them the
+  `message`.
 - `415`: send `Content-Type: application/json` with every POST.
 - `403` `cross-origin request forbidden`: call from a program, not a web page.
 

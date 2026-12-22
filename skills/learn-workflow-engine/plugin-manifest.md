@@ -6,8 +6,9 @@
 This is the contract for an extension's `plugin.yaml`. `wf integration schema`
 prints it as JSON Schema. `wf integration lint <dir>` checks a manifest against
 it; add `--json` for a result a script can read. Lint also requires at least
-one `integrations:` entry, so a plugin without pollers fails on that one rule;
-its field findings (the errors that say "not a manifest field") still apply.
+one integration, action, hook, `ai_accounts:` or `capacity:` block, so a plugin
+that only ships workflows fails on that one rule; its field findings (the errors
+that say "not a manifest field") still apply.
 
 ## The format number
 
@@ -76,7 +77,7 @@ A stable field is renamed or removed in three steps:
 | `settings` | list of mapping |  | stable | Settings-page groups for the plugin's own top-level `config:` keys. A single `{group, rows}` mapping is also accepted. |
 | `settings[].group` | string | yes | stable | The Settings page group title. |
 | `settings[].rows` | list of mapping | yes | stable | One row per config key shown. |
-| `settings[].rows[].key` | string | yes | stable | A non-secret key of this integration's own `config`. |
+| `settings[].rows[].key` | string | yes | stable | A non-secret key of the `config` beside this block: the integration's own, or the plugin's own for the plugin's `settings`. |
 | `settings[].rows[].control` | one of `button`, `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. `button` is for a string key: a press writes the current time into it (recorded with who pressed it on a plugin row, not on an integration row). |
 | `settings[].rows[].label` | string |  | stable | The row label. |
 | `settings[].rows[].help` | string |  | stable | Help text. |
@@ -122,7 +123,7 @@ A stable field is renamed or removed in three steps:
 | `integrations[].settings` | mapping |  | stable | Rows this poller adds to the Settings page. |
 | `integrations[].settings.group` | string | yes | stable | The Settings page group title. |
 | `integrations[].settings.rows` | list of mapping | yes | stable | One row per config key shown. |
-| `integrations[].settings.rows[].key` | string | yes | stable | A non-secret key of this integration's own `config`. |
+| `integrations[].settings.rows[].key` | string | yes | stable | A non-secret key of the `config` beside this block: the integration's own, or the plugin's own for the plugin's `settings`. |
 | `integrations[].settings.rows[].control` | one of `button`, `multi`, `select`, `stepper`, `text`, `toggle` |  | stable | The control. It must fit the key's type, and defaults from it. `button` is for a string key: a press writes the current time into it (recorded with who pressed it on a plugin row, not on an integration row). |
 | `integrations[].settings.rows[].label` | string |  | stable | The row label. |
 | `integrations[].settings.rows[].help` | string |  | stable | Help text. |

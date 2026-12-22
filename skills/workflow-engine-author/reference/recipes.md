@@ -216,7 +216,7 @@ hook.passed()
 
 - The worktree sits in the board's own `worktrees/` folder. Add the board folder to the repo's `.gitignore` if `git status` lists it.
 - A step that must run in the main checkout instead says `cwd: main`.
-- A step with `sandbox: workspace` refuses a checkout that holds the board folder, as the main checkout does. A task worktree does not hold it, so sandboxed steps can run here.
+- A step with `sandbox: workspace` refuses a checkout that holds the board folder, as the main checkout does. A task worktree does not hold it, so sandboxed steps can run here. Such a step records commits with `wf task patch`, not `git commit`, and cannot push or open the PR itself, so leave `publish` unsandboxed.
 
 ## A plan memo
 

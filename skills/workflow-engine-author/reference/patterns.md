@@ -91,4 +91,4 @@ steps:
 
 Answer with `wf approve <id> --note "<why>" -w .workflow` (or `--reject`), or the dashboard. `wf approve -w .workflow` with no id lists every task waiting for a person. An answer is refused while the task's step is still running (the step's own write would erase it; retry in a moment), and Approve is refused while a PR in `context.pr_urls` is not merged (`--force` overrides and records it).
 
-The dashboard's Approve and Reject take a note. It is stored as `context.checkpoint_feedback` and shown to later agents as `## Human Feedback`. **It stays on the task** and appears in every later prompt until the next note replaces it, so keep it specific to the gate.
+The dashboard's Approve and Reject take a note. It is stored as `context.checkpoint_feedback` and shown to later agents as `## Human Feedback`. From the shell only a `--reject` note is; an approving `--note` goes to the task's history alone. **It stays on the task** and appears in every later prompt until the next note replaces it, so keep it specific to the gate.

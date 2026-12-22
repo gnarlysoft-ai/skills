@@ -245,12 +245,15 @@ def docs(board: str | None, key_file: str | None, out: str) -> int:
     return 0
 
 
-def create(title: str, body: str | None, labels: list[str], key_file: str, as_json: bool) -> None:
+def create(title: str, body: str | None, labels: list[str], key_file: str, as_json: bool,
+           lane: str | None = None) -> None:
     payload: dict = {"title": title}
     if body is not None:
         payload["body"] = body
     if labels:
         payload["labels"] = labels
+    if lane is not None:
+        payload["lane"] = lane
     try:
         with call(key_file, "/api/v1/tasks", payload=payload) as resp:
             got = json.load(resp)
@@ -340,6 +343,7 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("title")
     a.add_argument("--body")
     a.add_argument("--label", action="append", default=[])
+    a.add_argument("--lane", help="the workflow to start in; a board with no intake router and several lanes needs it")
     a.add_argument("--key-file", default="board-key.json")
     a.add_argument("--json", action="store_true")
     a = sub.add_parser("needs-you", help="list what waits for a person")
@@ -370,7 +374,7 @@ def main(argv: list[str] | None = None) -> None:
             if code:
                 sys.exit(code)
         elif args.cmd == "create":
-            create(args.title, args.body, args.label, args.key_file, args.json)
+            create(args.title, args.body, args.label, args.key_file, args.json, args.lane)
         elif args.cmd == "needs-you":
             needs_you(args.key_file, args.json)
         elif args.cmd == "receive":

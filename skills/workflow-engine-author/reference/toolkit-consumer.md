@@ -52,7 +52,7 @@ reach for levers 2–4 to do is really a `description:` edit.
 The one constraint: if your workflow keeps the family `name:` (e.g.
 `name: develop`), the toolkit's **family contract** enforces a minimum shape —
 certain states must exist, certain transitions must be declared, `pr-ready`
-must stay a human gate. That's a floor, not a ceiling; add whatever you want on
+must stay an end state. That's a floor, not a ceiling; add whatever you want on
 top. Rename the family and the contract stops applying entirely.
 
 ### Lever 2 — a config var injected into a shared prompt
@@ -131,7 +131,7 @@ Two more expansion facts worth knowing up front:
 
 - **Only `workflows/*.yaml`, `prompts/*.md`, and `agents/*.md` are expanded.**
   `skills/**/SKILL.md` is **not** — a `{{wf.foo}}` in a SKILL.md reaches the
-  agent as the literal seven characters. Skills describe mechanism and take
+  agent as literal text. Skills describe mechanism and take
   their values through the prompt. This bites people.
 - **An unknown variable is a hard failure**, not an empty string. Assemble
   stops with `unknown variable '{{wf.key}}' — not in toolkit.config.yaml or any
@@ -166,7 +166,8 @@ The engine hands a run only the `.env` names its workflow declares in `env:`.
 The reference `qa.yaml` declares both credential names for you (engine >=
 1.2.84); if your project owns its own `qa.yaml`, keep the same two quoted
 lines, `"{{wf.qa_auth_user_env}}": ""` and `"{{wf.qa_auth_pass_env}}": ""`, in
-its `env:`, or a `form` run fails at `on_init` naming the missing variable.
+its `env:`, or a `form` run stops before its first step and names the missing
+variable.
 
 The toolkit's resolver states the reason plainly: task `context` is written
 into task frontmatter, which is read by the dashboard, included in prompts, and
@@ -194,20 +195,22 @@ resolver refuses to guess it: **"no target" has two meanings and they must not
 share an outcome.**
 
 - **Misconfigured** — the project has a surface and someone forgot to point at
-  it. Exits 1, loudly. This is the *default* reading of a missing target, and
-  it stays the default: silently skipping QA is worse than failing.
+  it. The task is held at `on-hold` and asks a person for the address (a lane
+  with no `on-hold` state fails instead). This is the *default* reading of a
+  missing target, and it stays the default: silently skipping QA is worse than
+  stopping.
 - **Not applicable** — the project has no surface QA could ever exercise (a
   library, a CLI, a hooks repo). Parks on the `qa-not-applicable` **success**
   terminal.
 
 Not-applicable is never inferred from an absence — it's a positive declaration,
-`qa_applicable: false`. Say nothing and you get fail-closed behaviour.
+`qa_applicable: false`. Say nothing and QA never skips itself.
 
 ⚠️ **If you ever set it false, you must also thread it.** Hooks are not
 variable-expanded and cannot read `toolkit.config.yaml`; they only see the
 running workflow's `env:` block. The reference `qa.yaml` already threads it —
 but if you write your own workflow, drop the line and your declaration becomes
-invisible and the task dies at `on_init`.
+invisible and the task stops at `on_init`, asking for an address.
 
 ### Where does QA point?
 
@@ -233,15 +236,17 @@ Four methods. Pick with `qa_auth_method`:
 | `dev-endpoint` | `qa_auth_endpoint` | a dev-only login route that sets the session directly |
 | `session` | `qa_auth_storage_state` | a pre-authenticated saved browser session — **the only workable model behind federated SSO**, where an agent cannot complete a third-party OAuth consent flow |
 
-A half-configured method fails at `on_init` with a precise message rather than
-letting an agent improvise a login and report a confident false pass.
+A half-configured method, or a login the run cannot read, holds the task at
+`on-hold` and names what is missing, rather than letting an agent improvise a
+login and report a confident false pass. An unknown method, or a credential
+written in the recipe, fails the run.
 
 `dev-endpoint` usually offers several identities, so scenarios pick by role:
 
 ```yaml
 qa_auth_method: dev-endpoint
 qa_auth_endpoint: /__dev/login
-qa_auth_personas: "admin=qa-admin,member=qa-member,readonly=qa-readonly"
+qa_auth_personas: "admin=<admin email>,member=<member email>"   # name=email pairs
 ```
 
 **Names of env vars only, never values** — and this is enforced, not just
@@ -251,47 +256,52 @@ frontmatter reaches the dashboard, the prompts, and git.
 
 ### Web or mobile?
 
-The capture surface is inferred from a **pair** of keys, and the inference is
-deliberately strict:
+You declare each surface with its own key; nothing is inferred from the others:
 
 ```yaml
-capture_platform_default: web       # or: mobile
-capture_viewport: "1440x900"        # set for web, blank for mobile
-capture_devices: ""                 # set for mobile, blank for web
+capture_viewport: "1440x900"        # set = there is a web surface; a list is allowed
+mobile_bundle_id: ""                # set = there is a mobile app: its id on the QA device
+capture_platform_default: web       # or: mobile, per-frame
+capture_devices: ""                 # which devices to capture on; declares nothing
 ```
 
-Viewport set + devices empty = web. Devices set + viewport empty = mobile. Both
-set = ambiguous. **Neither set = the hook says so on stderr** rather than
-quietly assuming web — which is the failure a native-mobile project would
-otherwise hit at `on_init` with no explanation. If the project is mobile-only,
-prune nothing and fill `capture_devices`; if web-only, delete the cloned
-`skills/capture-mobile/`.
+`capture_platform_default` is the platform of a frame whose design file does not
+say. **A project with both surfaces sets `per-frame`**: such a frame is then
+reported as a gap, to name in the task's `context.frame_platform_overrides`,
+instead of guessed. If the project is mobile-only, set `mobile_bundle_id` and
+`capture_platform_default: mobile`, and leave `capture_viewport` blank; if
+web-only, delete the cloned `skills/capture-mobile/`.
 
 ### When does QA actually run?
 
 This trips people up, because the answer is "later than you'd think."
 
-QA only means something once the merged commits are **live on the target**, and
-the deploy happens on external CI time, not workflow time. So `develop` flips a
-task into `qa` only after a human approves at `pr-ready` — and the flip is
-gated on `context.deploy_confirmed`, which a deploy listener stamps when it
-observes the deploy land.
+By default (`qa_timing: after-merge`) QA only means something once the merged
+commits are **live on the target**, and the deploy happens on external CI time,
+not workflow time. So `develop` flips a task into `qa` only after a human
+approves at `pr-ready` — and the flip is gated on `context.deploy_confirmed`,
+which a deploy listener stamps when it observes the deploy land.
 
 Two consequences worth knowing before you debug a "stuck" task:
 
-- A task sitting in `awaiting-qa` is usually **waiting on a deploy**, not
+- A task sitting in `verifying` is usually **waiting on a deploy**, not
   broken.
-- For work that deploys nowhere, a publish hook assigns the gate up front so
+- For work with no QA surface, a publish hook assigns the gate up front so
   the task doesn't park for the full timeout and then fail.
+
+With `qa_timing: before-merge` there is no deploy to wait for: `publish` opens a
+draft PR, QA tests the task's own branch, and the PR is marked ready for review
+once QA passes. The `web-app` starter sets it.
 
 ### What comes out
 
 `exercise` → `capture` → `review-visual` + `review-e2e` → `report`, landing on
-the **`report-ready` checkpoint**. A human approves (→ `done`) or rejects
-(→ `changes-requested`). The reporter writes a `wf.memo/1` document the
-dashboard's memo tab renders — verdict chips, findings with clickable
-`file:line`, screenshots, and any decision questions it wants a human to rule
-on.
+the **`report-ready` checkpoint**. A human signs off (→ `done`, or `qa-passed`
+before the merge), sends it back for a fix (→ `changes-requested`), or asks for
+another round or a re-check of the results. The reporter writes only the plain
+words; the `assemble-qa-memo.py` post hook builds the report from them and the
+recorded evidence: `qa/report.json`, which the dashboard shows as the QA report,
+an HTML page, and a memo.
 
 ### The result on the pull request
 
@@ -306,7 +316,7 @@ pull request is open.
 - **The switch** is the Settings row **"QA result on the pull request"**
   (`WF_QA_PR_COMMENT`, "Proof videos" group), off by default: it writes to
   your pull requests and can send recordings to GitHub, so each board turns
-  it on itself. A board made from the `web-app` starter has it on.
+  it on itself. The `web-app` starter's `NEXT-STEPS.md` lists it to turn on.
 - **The links** go to the board's dashboard: set `qa_dashboard_url` in your
   `toolkit.config.yaml`, which the lane passes as `WF_QA_DASHBOARD_URL`. With
   none, the comment names the task instead.
@@ -350,7 +360,8 @@ by eye, a database read, another person's screen).
 It stays off until the board sets two Settings rows: **"QA replay"**
 (`WF_QA_REPLAY`) on, and **"QA judge"** (`WF_QA_JUDGE_ACTION`) naming a judge
 action, whose service then receives the text each check reads, tokens removed.
-It also needs Node.js 18+ and Playwright with Chromium on the machine that
+It is also off while the board's `WF_SANDBOX_POLICY` is anything but `allow`.
+It needs Node.js 18+ and Playwright with Chromium on the machine that
 runs QA (another folder goes in `.env` as `WF_QA_REPLAY_CHECKOUT`):
 
 ```bash
