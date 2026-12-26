@@ -1,6 +1,6 @@
 {
   "name": "workflow-engine",
-  "version": "1.4.15",
+  "version": "1.4.20",
   "description": "Agent skills for the Workflow Engine.",
   "author": {
     "name": "Gnarlysoft",

@@ -6,7 +6,7 @@
 This is the contract for an extension's `plugin.yaml`. `wf integration schema`
 prints it as JSON Schema. `wf integration lint <dir>` checks a manifest against
 it; add `--json` for a result a script can read. Lint also requires at least
-one integration, action, hook, `ai_accounts:` or `capacity:` block, so a plugin
+one integration, action, hook, `ai_accounts:`, `capacity:` or `vault:` block, so a plugin
 that only ships workflows fails on that one rule; its field findings (the errors
 that say "not a manifest field") still apply.
 
@@ -44,7 +44,7 @@ A stable field is renamed or removed in three steps:
   "did you mean" when a listed field is close.
 - `wf plugin install` prints the same report as warnings, then installs.
 - At load, these blocks refuse a field they do not list, so the manifest does
-  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `ai_accounts`, `capacity`, `capacity.carries`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
+  not install: `settings[]`, `settings[].rows[]`, `integrations[].presentation`, `integrations[].settings`, `integrations[].settings.rows[]`, `integrations[].intake`, `actions[]`, `actions[].args.*`, `onboarding_probes[]`, `ai_accounts`, `capacity`, `capacity.carries`, `vault`, `requires`, `installs.*`, `installs.*.system`, `installs.*.system.apt`, `installs.*.system.apt.source`, `installs.*.system.dnf`, `installs.*.system.brew`, `installs.*.user`, `permissions`. Everywhere else the engine ignores an unknown field.
 
 ## Fields
 
@@ -140,6 +140,7 @@ A stable field is renamed or removed in three steps:
 | `hooks[].kind` | one of `command`, `library`, `poller`, `workflow-hook` | yes | stable | Where the script belongs. |
 | `hooks[].attach` | list of one of `on_checkpoint`, `on_init`, `on_state_change`, `on_terminal`, `on_unblock`, `post`, `pre`, `requires` |  | stable | Where a `workflow-hook` attaches. Required for that kind, refused for the others. |
 | `hooks[].description` | string |  | stable | What the script does. |
+| `hooks[].runs_checkout_code` | boolean |  | stable | `true` when the script starts the checkout's own code (a test suite, a build) with the environment `WF_CHECKOUT_ENV_DELTA` gives it, and keeps its own. `wf doctor`'s `checkout_code` row then names it. An older engine ignores it. |
 | `actions` | list of mapping |  | stable | What an agent may do through one of this extension's connections, invoked as `<name>.<action>`. |
 | `actions[].name` | string | yes | stable | The action's name, with no dot. |
 | `actions[].connection` | string | yes | stable | One of this manifest's `connections`. |
@@ -172,11 +173,17 @@ A stable field is renamed or removed in three steps:
 | `capacity.up` | string | yes | stable | The command that starts one machine. Stdin is `{"worker", "invite": {"code", "expires_at", "gate_url"}, "backends"}`; it prints `{"machine": {"id", "worker", "cost_per_hour"}}`, taken only when `worker` is the name sent. The invite code is a one-use credential that reaches it on stdin only; never log or print it. |
 | `capacity.down` | string | yes | stable | The command that stops one machine. Stdin is `{"machine": <id>}`; it prints `{"machine": {"id"}}`, taken only when the id is the one asked for. |
 | `capacity.timeout_seconds` | integer |  | stable | How long one answer may take, 1 to 300. Defaults to 60. A non-zero exit, a timeout, or an empty or malformed answer is a refusal. |
-| `capacity.carries` | mapping |  | stable | What the machines `up` starts carry. The scale-up rule starts a machine only for a task whose tools, env names, Harness items and proven sandboxes it lists. Left out, the engine takes what its worker boot recipe (`deploy/wf-worker.cloud-init.yaml`) installs for the board. |
+| `capacity.carries` | mapping |  | stable | What the machines `up` starts carry. The scale-up rule starts a machine only for a task whose tools, env names, Harness items, proven sandboxes and credential-hiding sandboxes it lists. Left out, the engine takes what its worker boot recipe (`deploy/wf-worker.cloud-init.yaml`) installs for the board. |
 | `capacity.carries.tools` | list of string |  | stable | Commands on the machine's PATH (`git`, `gh`, `claude`), the names a lane's `requires.tools` gives. |
 | `capacity.carries.env` | list of string |  | stable | Names of the environment variables its steps see, the names a lane's `requires.env` gives. Names only, never a value. |
 | `capacity.carries.harness` | list of string |  | stable | Harness items it has ready, by id: `mcp:<name>`, `skill:<name>`, `plugin:<name>`. |
 | `capacity.carries.sandbox` | list of string |  | stable | The backends (`claude`, `codex`, `gemini`) whose sandbox is proven on it, for a lane that runs a step sandboxed. |
+| `capacity.carries.credentials` | list of string |  | stable | The backends whose sandbox on it also keeps a declared credential (`WF_SANDBOX_CREDENTIALS`) from the step's shell, today `claude` on Linux with Claude Code 2.1.353 or newer. A board that declares a credential starts no machine whose `carries` leaves the backend out. |
+| `vault` | mapping |  | stable | Where an AI step's secrets come from: `list` prints the names it can give, `get` prints the values of the names one step asked for. The engine asks as a step starts, and only for a name that step's lane declares and the board's `WF_VAULT_ENV` lists. Run only by the engine; never an action. At most one installed extension may declare it. |
+| `vault.label` | string | yes | stable | What the vault is called in a message, 1 to 40 printable characters. |
+| `vault.list` | string | yes | stable | The command that prints the names it can give, never a value. Stdin is `{}`; it prints `{"names": [NAME, ...]}`. |
+| `vault.get` | string | yes | stable | The command that prints one step's values. Stdin is `{"names": [NAME, ...], "task", "workflow", "step"}`; it prints `{"values": {NAME: value}, "missing": [NAME, ...], "refused": [NAME, ...]}`. Each name asked for is in exactly one of the three; any other name, or one left out, refuses the whole answer. A value is one line of text of at least 8 characters, with no NUL; store a key of several lines as base64. Print nothing else on stdout, and never write a value to a file or a log. Both commands run with the env a poller gets plus the board's AWS role; stderr is thrown away, and nothing they leave running may hold stdout open. |
+| `vault.timeout_seconds` | integer |  | stable | How long one answer may take, 1 to 60. Defaults to 10. A non-zero exit, a timeout, or an empty or malformed answer means the step does not start. |
 | `requires` | mapping |  | stable | What must already be installed before this extension installs. |
 | `requires.workflows` | list of string |  | stable | Workflow names that must already be installed. |
 | `installs` | mapping of name to mapping |  | stable | How to install each item a lane declares (a tool, a CLI plugin, an MCP server, a skill), by item name: one recipe per name. A machine takes the first `system` route whose package manager it has (apt, then dnf, then brew), else the `user` steps, else the item is named with the recipe's `fix`. Two installed extensions with different recipes for one name: it is not installed. A malformed recipe refuses the manifest at load. |
