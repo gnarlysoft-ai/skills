@@ -8,8 +8,8 @@ description: >
   program, an extension for code that runs inside the board), copy a small
   standard-library client, and prove the connection with a real read, a test
   task and a live event. Use when someone asks to connect, integrate or hook up
-  an app, bot, script, service or AI client to a board, or to receive a board's
-  events.
+  an app, bot, script, service or AI client to a board, to turn what people
+  report inside an app into tasks, or to receive a board's events.
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch
 ---
 
@@ -265,6 +265,62 @@ Tell the person, briefly:
   `wf app remove <app-name> -w <workspace>`. Its key stops working at once;
 - how to remove a webhook made only for the test:
   `wf webhook remove <id> -w <workspace>`.
+
+## A front door for tickets
+
+When people drop their tickets in the app and the board does the work:
+
+- **Say who asked and which ticket.** Create each task with `requested_by`, the
+  person's name or e-mail, and `source_url`, the ticket's `https://` address. The
+  board shows both on the task. They give that person no rights on the board.
+
+  ```bash
+  python3 quickstart.py create "<title>" --requested-by "<who>" --source-url "<ticket address>" --key-file board-key.json --json
+  ```
+
+- **Keep the task's `id`** from the answer beside the ticket.
+- **A retry is safe.** The same app sending the same address again makes no
+  second task: it gets the first one, with `existing: true`, even when that one
+  is finished. For new work on an old ticket, leave `source_url` out.
+- **Follow the ticket by `source_url`.** Every event on the stream and in a
+  webhook carries it, so match it to your ticket.
+- **Tell the person when it ships.** Follow `task.released` (contract 1.14.0 and
+  later): `python3 quickstart.py stream --types task.released --key-file board-key.json`.
+  Match its `task_id` to the `id` you kept, and show its `version`. `task.finished`
+  does not mean released.
+- **Names leave the board.** Events carry `requested_by` too, so each webhook's
+  receiver sees who asked. Leave it out if that must not happen.
+
+A board whose contract is older than 1.13.0 keeps neither field and names them
+in `ignored`: there, a retry makes a second task.
+
+## People report bugs inside my app
+
+When people report bugs or ask for features inside the app, each report becomes
+one task:
+
+- **Send it from the app's server, never from the browser.** The key must stay
+  secret, and anything a browser holds is public.
+- **Limit how often one person can send,** in the app. The board does not.
+- **Use the one shape** ("A product's report" in the board's `contract.md`). The
+  starter sends it and prints the task's id:
+
+  ```bash
+  python3 quickstart.py report --text "<what they wrote>" --page /invoices --app-version 2.4.1 --reporter "<who>" --kind bug --source-url "<report address>" --screenshot shot.png --key-file board-key.json
+  ```
+
+  `--kind` is `bug` or `request`. Leave out `--kind`, `--source-url` or
+  `--screenshot` when the report has none. In code, call `report_payload` and
+  `report`. In another language, make the same call from
+  `board-api-docs/openapi.json` (`tasks.create`).
+- **The board's own gate decides what starts.** A report waits for a person
+  unless the board's owner trusts the app, and nothing written in a report
+  changes that. `needs_person` or a wait is not an error.
+- **Keep the id beside the report,** then follow `task.released` as above and tell
+  the person which `version` has it. The board never writes to them; the app does.
+
+The picture needs contract 1.15.0. An older board names `screenshot` in `ignored`,
+or refuses the call when it is over 64 KiB: send the report without it there.
 
 ## When the board says no
 

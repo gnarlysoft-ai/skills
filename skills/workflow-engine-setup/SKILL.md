@@ -71,8 +71,9 @@ read (step 3c).
 - **Ask the user's decisions once, in the interview** (the next section),
   before anything is installed and never one by one later (the exceptions
   are step 3f's question, the offers in "A GitHub App for the board" and
-  "Optional: sign the board's MCP servers in as the board", and the offer in
-  "Optional: Design my dashboard"): which agent CLI
+  "Optional: sign the board's MCP servers in as the board", and the offers in
+  "Optional: Design my dashboard" and "Optional: Write down what the repository
+  protects"): which agent CLI
   (backend), models and effort the lanes run on, and turning on pollers or
   intake. Installing the board's services (the loop and a dashboard that is
   writable: it saves settings and answers checkpoints) comes with the board
@@ -296,6 +297,10 @@ starter.
      the CLI takes an effort level): say what that costs against the week
    - *A lighter model, at medium effort*: cheaper, for simpler work
    - Free text: any model and effort from those lists.
+
+   The effort becomes the board's level for that model's family
+   (`WF_MODEL_EFFORT`), so every run on it starts there. Gemini CLI has no
+   effort option: ask only for the model.
 6. **What may the board do on its own?** Several may be chosen; what is not
    chosen stays a person's act.
    - *Keep the shared lanes up to date* (recommended): each new lanes release
@@ -388,7 +393,7 @@ which the reader named after it applies:
 | 3, QA | `QA`, `QA_URL` | now and never: `settings.WF_QA_APPLICABLE` (the board pass) and `plugin.qa_applicable`, `plugin.qa_base_url_default` (`wf plugin new`); later: only `stages_deferred`, every optional stage the installed lanes declare (step 3e), since the deferral alone holds QA off and `wf stage undefer` hands the choice back to `WF_QA_APPLICABLE` |
 | 4, the AI CLI | `BACKEND` | `plugin.backend_default`: `wf plugin new` |
 | 4, the week | `THROTTLE` | `settings.WF_BUDGET_THROTTLE_PCT` (0 is off): the board pass |
-| 5, model and effort | `MODEL`, `EFFORT` | every `plugin.model_*` and `plugin.effort_default`: `wf plugin new` |
+| 5, model and effort | `MODEL`, `EFFORT` | every `plugin.model_*`: `wf plugin new`; `settings.WF_MODEL_EFFORT`, the effort for that model's family (Opus stays at `xhigh` when it is another one; no key with Gemini CLI, which has no effort option): the board pass |
 | 6, lanes up to date | `LANES_UPDATE` | `settings.WF_PLUGIN_DELIVERY`, `auto` for yes and `detect` for no: the board pass |
 | 6, autopilot | `AUTOPILOT` | `plugin.autopilot` (`wf plugin new`) and `settings.WF_AUTOPILOT` (the board pass) |
 | 6, start new items | `AUTO_START` | `settings.WF_INTAKE_AUTO_APPROVE`, only for a tracker whose installed extension vouches for its items (step 3e): the board pass |
@@ -497,7 +502,8 @@ QA_AUTH_STORAGE_STATE=
 # plan's week to slow down at, 0 for off
 BACKEND=
 THROTTLE=
-# Question 5: the model and the reasoning effort the lanes pass to that CLI
+# Question 5: the model the lanes run on, and the board's reasoning effort for
+# it: low, medium, high, xhigh or max (empty with gemini, which has none)
 MODEL=
 EFFORT=
 # Question 6, yes or no each: keep the shared lanes up to date, autopilot,
@@ -880,7 +886,8 @@ if own and (unread := [k for k in v if v[k] and k not in ("BOARD", "LANES", "THR
              " workflows do not run: empty them, run this block again")
 trackers = {t for t in v["TRACKERS"].split(",") if t} - {"none"}
 pr_repos = [r.strip() for r in v["PR_REPOS"].split(",") if r.strip()]  # empty: no pull request is watched
-need = ["THROTTLE"] if own else ["GITHUB_REPOS", "TRACKERS", "QA", "BACKEND", "MODEL", "EFFORT", "THROTTLE",
+need = ["THROTTLE"] if own else ["GITHUB_REPOS", "TRACKERS", "QA", "BACKEND", "MODEL",
+                                 *([] if v["BACKEND"] == "gemini" else ["EFFORT"]), "THROTTLE",
                                  "LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"]
 need += ["JIRA_SITE", "JIRA_EMAIL", "JIRA_PROJECT"] if "jira" in trackers else []
 need += ["QA_URL"] if v["QA"] == "now" else []
@@ -896,6 +903,7 @@ if empty := [k for k in need if not v[k]]:
 checks = [("THROTTLE", v["THROTTLE"].isdigit() and int(v["THROTTLE"]) <= 100)]
 if not own:
     checks += [("QA", v["QA"] in ("now", "later", "never")),
+               ("EFFORT", v["BACKEND"] == "gemini" or v["EFFORT"] in ("low", "medium", "high", "xhigh", "max")),
                ("TRACKERS", trackers <= {"github", "jira"}),
                ("PR_REPOS", all(len(r.split("/")) == 2 and all(r.split("/")) and " " not in r for r in pr_repos)),
                *((k, v[k] in ("yes", "no")) for k in ("LANES_UPDATE", "AUTOPILOT", "AUTO_START", "AUTO_MERGE"))]
@@ -918,7 +926,6 @@ plugin = {
   "td_plan_docs_path": "docs/specs",
   "web_findings_repo": v["BOARD"],
   "backend_default": v["BACKEND"],
-  "effort_default": v["EFFORT"],
   "autopilot": "true" if yes["AUTOPILOT"] else "false",
 }
 if v["QA"] != "later":  # later: the deferral alone holds QA off (step 3e); undeferring hands it back
@@ -934,7 +941,7 @@ for key, value in (("test_gate_command", v["TEST_COMMAND"]), ("base_branch", bas
         plugin[key] = value
 if starter:  # the values it fixes stand: only the interview's answers and its blanks go in, never autopilot
     plugin = {k: x for k, x in plugin.items() if k.startswith("model_") or k in (
-        "backend_default", "effort_default", "qa_applicable", "test_gate_command", "base_branch", "qa_base_url_default")}
+        "backend_default", "qa_applicable", "test_gate_command", "base_branch", "qa_base_url_default")}
     plugin.update({"dev_server_command": v["DEV_COMMAND"], "dev_server_port": v["DEV_PORT"],
                    "capture_viewport": v["CAPTURE_VIEWPORT"], "qa_auth_method": v["QA_AUTH_METHOD"],
                    **{k.lower(): v[k] for k in methods[v["QA_AUTH_METHOD"]]}})
@@ -969,6 +976,13 @@ answers = {
   },
   "integrations": integrations,
 }
+if v["BACKEND"] != "gemini":  # one level per model family; a new board's own for Opus stays unless Opus was chosen
+    claude = ("opus", "sonnet", "haiku", "fable")  # a model naming none of them could run on any
+    named = [f for f in claude if f in re.split(r"[^a-z]+", v["MODEL"].lower())] or claude
+    chosen = ("codex",) if v["BACKEND"] == "codex" else named
+    answers["settings"]["WF_MODEL_EFFORT"] = {"opus": "xhigh", **{f: v["EFFORT"] for f in chosen}}
+elif v["EFFORT"]:
+    print("Gemini CLI has no effort option: EFFORT is not used")
 if v["QA"] != "later":
     answers["settings"]["WF_QA_APPLICABLE"] = v["QA"] == "now"
 if pr_repos:  # empty writes nothing: the board watches no pull requests
@@ -1123,6 +1137,32 @@ Tell the user the WARN stays until they remove them, and let them choose.
 . ~/.wf-setup-myproject.env
 wf settings set WF_STEP_SKILLS inherit -w "$REPO_DIR/.workflow"
 ```
+
+The installer and the Harness judge a skill or plugin a lane requires by the same
+setting. One that is on this machine but not in the checkout comes back as "your
+steps don't load it", with its fix. Follow that fix in the order it is written:
+the board's plugins first, since a newer version may bring the skill. Copying the
+user's own skill into the checkout changes their repository, so ask before you do.
+
+**Effort in board steps.** A new board starts with
+`WF_MODEL_EFFORT={"opus": "xhigh"}`, and step 4's board pass writes question 5's
+`EFFORT` into it: every run on that model's family starts at that effort unless
+its step sets one. Read it back, and set it when it prints `(default)`, which
+means nobody chose one:
+
+```bash
+. ~/.wf-setup-myproject.env
+wf settings get WF_MODEL_EFFORT -w "$REPO_DIR/.workflow"
+wf settings set WF_MODEL_EFFORT '{"opus": "xhigh"}' -w "$REPO_DIR/.workflow"   # only when it printed (default)
+```
+
+Never change a value that is already there. An engine that answers `not a board
+setting` is older than it: skip this. Tell the user what is set, that a higher
+level spends more of their plan, that step 4 adds their answer to question 5 for
+that model (for every Claude model when they left the model to the CLI), that a
+model not named keeps its own level, and that
+`wf settings set WF_MODEL_EFFORT '{}'` leaves every AI at its own level. Gemini
+CLI has no effort option.
 
 ### 3e. What only the installed lanes can name
 
@@ -1570,9 +1610,10 @@ switch it on: the file's `enabled: true` is what does, through the writer
 `wf integration enable github` uses. Its status card
 (`.workflow/integrations/github.json`) appears after the loop's next
 integration pass (five minutes by default). Run the board pass again (step 6)
-after it exists. In the loop's first pass after it starts, doctor grades a
-poller with no card yet as waiting and says when to check again; after that
-pass, no card is a refusal. Jira's API token is a secret: step 5.
+after it exists. Until a finished pass has run a poller, or the next one is
+overdue, doctor grades it with no card as waiting. Run it again after about five
+minutes rather than at the time it names: that time is only when a missing card
+becomes a refusal. Jira's API token is a secret: step 5.
 
 If answer 2 chose GitHub issues, check that the three labels exist in each
 repository (`gh api 'repos/<owner>/<name>/labels?per_page=100' --jq '.[].name'`;
@@ -1615,8 +1656,36 @@ letting it through, then:
 wf settings set WF_MCP_ALLOW '["<server>"]' -w "$REPO_DIR/.workflow"   # names as the agent CLI's MCP list prints them
 ```
 
-A new board also starts with `WF_STEP_SKILLS=isolated` (step 3d reads it and
-tells the user before any step runs).
+A new board also starts with `WF_STEP_SKILLS=isolated` and
+`WF_MODEL_EFFORT={"opus": "xhigh"}` (step 3d reads both and tells the user before
+any step runs).
+
+The fallback model is on by default, with nothing written: while a Claude Code
+step's own model is at its usage limit, the step runs on the newest Sonnet until
+the reset. Codex, Gemini and local-model steps, and Claude on Bedrock, Vertex or
+a gateway, get no default and wait. Tell the user that, and that
+`wf settings set WF_LIMIT_FALLBACK_MODEL off -w "$REPO_DIR/.workflow"` makes a
+capped step wait instead. An engine whose `wf settings get WF_LIMIT_FALLBACK_MODEL`
+prints no model is older than this default: there a capped step waits.
+
+Answers entered by a session are on by default too, with nothing written: when
+the user answers a task's question in a message or on another screen, a session
+they work with can record it with `wf task ruling`, and the task says a session
+entered it. The board's own AI steps, chat, routines, hooks and pollers cannot.
+Tell the user that, and that
+`wf settings set WF_SESSION_RULINGS off -w "$REPO_DIR/.workflow"` turns it off.
+An engine whose `wf settings get WF_SESSION_RULINGS` prints `"off" (default)`, or
+that knows no such setting, is older than this default: there it is off already.
+
+It starts with `WF_CHECKOUT_ENV_ALLOW=[]` too: a hook marked `checkout_code: true`
+(it runs the project's own code, a test suite for example) gets no token from the
+environment, and on Linux the board's own processes hide theirs from it. If the user says such a hook needs one, a test key for example, name
+only that one:
+
+```bash
+. ~/.wf-setup-myproject.env
+wf settings set WF_CHECKOUT_ENV_ALLOW '["<NAME>"]' -w "$REPO_DIR/.workflow"
+```
 
 **Verify**: `wf settings get WF_STEP_SKILLS -w "$REPO_DIR/.workflow"` prints
 `isolated` (or `inherit` if they chose it). The `step_skills` row of
@@ -1912,7 +1981,9 @@ server outside `WF_MCP_ALLOW`, no board folder inside the step's checkout), so
 turn it on only with the user's yes. Then run `wf doctor` and read each
 `sandbox_ready` row: it names the steps whose AI cannot run sandboxed on this
 machine, which stop until they are routed to another AI or declare
-`sandbox: off`, and each git host the allowed list leaves out. Undo with
+`sandbox: off`, each host the allowed list leaves out, and each credential a
+sandboxed step's shell would still hold, with the command for each. Ask the user
+which hosts a credential is for; never guess one. Undo with
 `wf settings set WF_SANDBOX off`.
 
 ### Requiring the sandbox on every AI step
@@ -2052,8 +2123,8 @@ Known ones:
   `$PLUGINS_DIR/$BOARD`, `wf plugin install "$PLUGINS_DIR/$BOARD" --repo "$REPO_DIR"`
   installs it, and then the board pass runs again.
 - A `doctor.integration_coverage` need that says waiting is not done, although
-  doctor only warns: the loop's first pass has not reached that poller yet.
-  Run the board pass again after the time it names; only a run with no
+  doctor only warns: no finished pass has run that poller yet.
+  Run the board pass again after about five minutes; only a run with no
   waiting need finishes. `doctor.loop_heartbeat` right after the services
   started is the same: run it again a minute later.
 - With `PR_REPOS` empty (answer 2 watched no pull requests), the board's
@@ -2118,7 +2189,26 @@ evidence for that sentence; a list of healthy mechanisms is not the sentence.
 No task has run at this point, so say that as well: the first task the user
 arms is the proof.
 
-Once the pass has exited 0, go on to "Optional: Design my dashboard" below.
+Once the pass has exited 0, two offers are left, in this order: "Optional:
+Design my dashboard", then "Optional: Write down what the repository protects".
+
+### How long to keep the session records
+
+The pass may end with a `doctor.session_records` need: nothing sets how long
+Claude Code keeps its session records, so it deletes them after 30 days. Ask the
+person once, here: it is not a ninth interview question. Say both sides: kept
+longer, the records still show what an agent did and read; kept longer, they
+also hold sensitive text longer. Offer:
+
+- *Keep them*: 3650 days (recommended on a client's machine)
+- *Claude's own 30 days*, written down on purpose
+- *Their own number* of days, a whole number of 1 or more
+
+Write only after their answer, and only `cleanupPeriodDays`, into the settings
+file the need's fix names (the loop user's own), keeping everything else in it.
+A file that does not parse you leave as it is, and tell them. A
+`session_records` need that says it could not tell is that case: name the file
+it names.
 
 ## Optional: Design my dashboard
 
@@ -2135,8 +2225,45 @@ bookmark it.
 Then offer it in one sentence: "Do you want a page of your own at `/my`, made
 for how you work? I build two or three on your board's data and you pick
 one." On a yes, follow the `design-my-dashboard` skill: it has its own few
-questions and finishes on `wf doctor`'s `custom_dashboard` row. On a no, stop
-here; they can say "design my dashboard" at any time.
+questions and finishes on `wf doctor`'s `custom_dashboard` row. On a no, they
+can still say "design my dashboard" at any time.
+
+Whatever they answer, go on to "Optional: Write down what the repository
+protects" next (after a yes, once that skill has finished).
+
+## Optional: Write down what the repository protects
+
+This too is only for a board step 6 signed off, and only when the user's
+repository has code and no `SECURITY.md` at its root, on disk or on its
+default branch. If it has one, say nothing.
+
+Offer it in one question: "Do you want a two-page `SECURITY.md` that says what
+this repository protects and who it trusts, drawn from your code, for you to
+read before anything is committed: yes or no?" On a board with the shared
+lanes, add that their security review reads the file once it is merged.
+
+**Only on a yes**, write the file on a new branch cut from the default branch,
+in a git worktree of its own: the board works from the user's checkout, so that
+one stays on its branch. Use these four headings, word for word:
+
+- `## What we protect`: the data, keys and rights that matter here.
+- `## Who we trust, and who we do not`: each kind of person, program and input,
+  and what it may do.
+- `## The walls, and the gaps we accept`: each wall with the file or test that
+  proves it, and only the gaps the repository already says it accepts.
+- `## What to report, and what not to`: what a reviewer should raise, and what
+  is already known.
+
+**Check every sentence against the code** before it goes in, and keep the file
+to two pages. No secret, and no real host, account or customer name. If you
+find a weakness nobody has fixed, tell the user here and never write it into
+the file.
+
+**Show the user the file** and say where it is. It is theirs to decide on:
+never commit it, push it or open a pull request for it unless they say so.
+
+**On a no, or no answer,** write nothing. They can have it at any time by
+saying "write down what this repository protects".
 
 ## Optional: a model on this computer (Ollama)
 
@@ -2229,8 +2356,9 @@ print a key or a code that must not reach this chat. On Linux:
      `wf user add <name> --role approver -w "$REPO_DIR/.workflow"`.
    - Then the fix `wf doctor`'s `board_users` row names: a
      `WF_DASHBOARD_TOKEN` in the board env file, written with step 5's secret
-     command. From now on the browser asks for a key, and the desktop app and
-     browser extensions, which send none, cannot open this board.
+     command. From now on a browser needs a key, typed at the dashboard's
+     `/sign-in-key`, and the desktop app and browser extensions, which send
+     none, cannot open this board.
    - The check, as the agent user:
      `sudo -iu wf-agent curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$PORT/api/workspace"`
      prints `401`. `200` means the dashboard is still open: stop here. The
@@ -2324,9 +2452,12 @@ picked one of two ways in:
 - **SSH** (today's way, from a computer): a tunnel or the desktop app.
 - **The tailnet** (a phone, a tablet or another computer on the person's
   Tailscale network): a second dashboard of this board, which Tailscale Serve
-  proxies the tailnet to. Each person signs in with their Tailscale login and
-  types no key. The main dashboard stays as it is, so SSH and the desktop app
+  reaches on a local socket. Each person signs in with their Tailscale login
+  and types no key. The main dashboard stays as it is, so SSH and the desktop app
   keep working. This is the default way over the tailnet.
+
+At the board's HTTPS address, a device whose person has no Tailscale login on
+the board signs in once, with a link ("Sign a device in with a link", below).
 
 ### SSH
 
@@ -2357,11 +2488,14 @@ from the board env file, and it stays there.
 
 1. **Check it can work here.**
    - **On a Mac, stop here** and say plainly: Tailscale login sign-in cannot
-     work on a Mac yet. The Tailscale app hides Serve's connections,
-     so the engine refuses the tailnet dashboard there. The board keeps its
-     token. A phone signs in once as a device instead (the dashboard's
-     Settings → Notifications → Remember this device, with the token or a
-     person's key); from a computer, use SSH.
+     work on a Mac yet. The Tailscale app cannot reach a local socket, and
+     every administrator account of a Mac can change Tailscale's settings,
+     so the engine refuses the tailnet dashboard there. The same goes for
+     signing in on a QNAP. The board keeps its
+     token. Once the board has an HTTPS address, a phone signs in once as a
+     device instead ("Sign a device in with a link", below; or, signed in with
+     the token or a person's key, the dashboard's Settings → Notifications →
+     Remember this device); from a computer, use SSH.
    - Read the machine's tailnet name and the login it is signed in with:
 
      ```bash
@@ -2373,21 +2507,19 @@ from the board env file, and it stays there.
      in Tailscale's admin console). Confirm the login with the user: it must
      be the one they sign in with on their other devices (a tagged machine
      reads `tagged-devices`; then take theirs).
-   - Who runs Tailscale: `ps -o user= -C tailscaled`. `root` is right. When
-     it is the user the board runs as, stop and use SSH: every program of
-     that user could sign in as anyone. Any other user means userspace mode:
-     `WF_DASHBOARD_PROXY_PEER_USER` must name it (step 4), and any tailnet
-     device that can reach this machine's ports reaches the dashboard, so go
-     on only if the tailnet's policy lets port 443 alone reach this machine.
-   - Tailscale SSH's port forwarding must be off. `tailscale debug prefs`
-     showing `"RunSSH": false` is enough. With `true`, the user checks in
-     their own terminal:
-     `sudo grep -qzx TS_SSH_DISABLE_FORWARDING=1 "/proc/$(pidof tailscaled)/environ" && echo off || echo on`.
-     `on`: they turn Tailscale SSH off (`sudo tailscale set --ssh=false`), or
-     put `TS_SSH_DISABLE_FORWARDING=1` in tailscaled's environment
-     (`/etc/default/tailscaled` in the Linux package) and restart tailscaled.
-     Until it says `off`, stop: anyone Tailscale SSH lets in could sign in as
-     anyone.
+   - Who runs Tailscale: `ps -o user=,args= -C tailscaled`. `root` is right.
+     When it is the user the board runs as, stop and use SSH: every program of
+     that user could sign in as anyone, so the engine keeps sign-in off. Any
+     other user is fine: `WF_DASHBOARD_PROXY_PEER_USER` must name it, and
+     `WF_DASHBOARD_TAILSCALED_SOCKET` the path after `--socket=` when the
+     line shows one (step 4).
+   - `tailscale version` says 1.94 or newer, or the user updates Tailscale.
+   - Nothing else in Tailscale has to change, and no rule in its admin page is
+     needed. `wf doctor` (step 6) names what would keep sign-in off: a
+     Tailscale operator that is not root, or Tailscale SSH on in a version
+     before 1.104.4, each with the command that mends it. After mending one,
+     restart the tailnet dashboard: once it has seen either, it keeps sign-in
+     off until then.
 2. **Give each person their login.** It prints no key:
 
    ```bash
@@ -2407,8 +2539,9 @@ from the board env file, and it stays there.
    user runs that command in their own terminal. Never under `projects/`:
    there it would become the board env file.
 4. **Fill it**, in this order, never reading it:
-   - You add the tailnet name (and `WF_DASHBOARD_PROXY_PEER_USER=<user>` the
-     same way, when step 1 needs it):
+   - You add the tailnet name (and `WF_DASHBOARD_PROXY_PEER_USER=<user>` and
+     `WF_DASHBOARD_TAILSCALED_SOCKET=<path>` the same way, when step 1 needs
+     them):
 
      ```bash
      printf 'WF_DASHBOARD_ALLOWED_HOSTS=%s\n' '<machine>.<tailnet>.ts.net' >> <settings-file>
@@ -2450,15 +2583,14 @@ from the board env file, and it stays there.
    wf service install --workspace "$REPO_DIR/.workflow" --what tailnet-dashboard --port <tailnet-port>
    ```
 
-6. **Point Tailscale Serve at it**, as an HTTP proxy only. Never `--tcp` and
-   never Funnel: a raw TCP forward passes any header, so anyone could sign in
-   as anyone. When `tailscale serve status` shows port 443 already serving
-   something, stop: never replace it. When `tailscale serve` says access is
-   denied, the user runs the same command with `sudo` in their own terminal.
-
-   ```bash
-   tailscale serve --bg --https=443 http://127.0.0.1:<tailnet-port>
-   ```
+6. **Point Tailscale Serve at its local socket.** Run step 3's doctor block
+   again: the `tailnet_signin` fix is now the one command, which the user runs
+   in their own terminal: `sudo tailscale serve --bg --https=443 unix:<socket>`.
+   When it names something else first, do that and ask doctor again. Never
+   `--tcp` and never Funnel. When `sudo tailscale serve status` shows port 443
+   already serving something, stop: never replace it, except this dashboard's
+   own old target, `http://127.0.0.1:<tailnet-port>`, which an earlier version
+   of this skill set up.
 
 7. **Prove it.** The tailnet path finishes only on these four answers (on a
    board where people hold personal keys, the first one's `401` is its
@@ -2479,7 +2611,7 @@ from the board env file, and it stays there.
      sends no key, cannot open this board. With no such row and nobody holding
      a key, something else sets a key for the main dashboard: find it before
      going on.
-   - A login header forged on this machine is refused:
+   - A login header on the port is refused, whoever sends it:
 
      ```bash
      curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: <machine>.<tailnet>.ts.net' \
@@ -2487,13 +2619,13 @@ from the board env file, and it stays there.
      ```
 
      `401`. `400`: the name is not in `WF_DASHBOARD_ALLOWED_HOSTS` (step 4).
-     `200`: the dashboard trusts a header this machine's user sent. Stop,
+     `200`: the dashboard trusts a header anyone could send. Stop,
      remove it (`wf service uninstall --workspace "$REPO_DIR/.workflow" --what tailnet-dashboard`)
      and report an engine bug (the next section).
    - Through Serve, it names the person. On their other device, signed in to
      Tailscale with their login, the user opens
      `https://<machine>.<tailnet>.ts.net/api/whoami`: it shows
-     `"name": "<name>"` and `"role": "approver"`. A password prompt or 401:
+     `"name": "<name>"` and `"role": "approver"`. `authentication required`:
      that device uses another login than step 2's (`wf user list` shows
      it), or the request came from this machine, where a login never counts.
      They never type the token there.
@@ -2503,6 +2635,62 @@ from the board env file, and it stays there.
 
    Then the board is at `https://<machine>.<tailnet>.ts.net` on each of the
    person's devices.
+
+### Sign a device in with a link
+
+For a phone or a computer whose person has no Tailscale login on the board. The
+board must be open at an HTTPS address that its `WF_DASHBOARD_ALLOWED_HOSTS`
+lists (with the port, when that is not 443). Nobody types the board's token.
+
+1. The user runs this in their own terminal on the board's machine, never you:
+   whoever uses the code first is signed in as that person.
+
+   ```bash
+   wf device invite <name> -w "$REPO_DIR/.workflow"
+   ```
+
+   It prints a code and a link that work once, for 10 minutes. `<name>` is a
+   person with the role `approver`, or `operator` for the board's own token.
+2. They open the link on the device and press **Sign in for 90 days**. An
+   iPhone's home-screen app keeps its own sign-in: they add the board to the
+   home screen, open it there and type the code.
+3. `wf device list -w "$REPO_DIR/.workflow"` shows the device, who it acts as
+   and that it came by a code. `wf device remove <device name>` signs it out.
+
+Say what it is not: anyone with a shell on the board's machine, as the user the
+board runs as, can make a code for anybody, as they can add a person.
+
+A browser sends a cookie to every port of a host name, so boards share a host
+name only when the same person runs them: each board's process receives the
+others' cookies. Give another person's board a name of its own.
+
+**The terminal.** A device signed in this way does not open the dashboard's
+terminal, unless the user asks for it. Then, in the environment of the one
+dashboard their devices reach (its settings file, never the board env file, which
+every dashboard of the board reads), beside `WF_DASHBOARD_TERMINAL=1`:
+
+    WF_DASHBOARD_TERMINAL_DEVICES=<name>
+
+`<name>` is a person with the role `approver`, or `operator`; commas between
+several. Restart that dashboard: it says at start when a name lets nobody in. A
+device that signed in before the engine knew this value signs in again. Tell the
+user first what it means: that device is then a shell on the board's machine, as
+the user the board runs as, and whoever holds its cookie has that shell too, for
+up to 90 days. Every board on the same host name receives the cookie. Where
+Tailscale Serve points at a TCP port (the user's `sudo tailscale serve status`
+shows it), another account of the machine can take that port while the dashboard
+is down and collect cookies, so point Serve at the dashboard's local socket there
+("The tailnet" above, Linux only). With no socket to point at, say so and let the
+user decide. For a lost device, `wf device remove <device name>` signs it out and
+ends a terminal it has open, within 5 seconds. It does not undo what was done in
+the terminal.
+
+A viewer gets no code, a device whose person is not named there opens no terminal,
+and a read-only board (`WF_DASHBOARD_READONLY=1`) signs no device in. For each, the
+person opens
+`https://<the board's address>/sign-in-key` and types their key in the box the
+browser shows: any username, the key as the password. `wf user add` prints that
+address with the key.
 
 ## Reporting an engine bug
 

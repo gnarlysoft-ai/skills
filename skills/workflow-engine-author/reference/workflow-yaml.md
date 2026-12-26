@@ -77,6 +77,7 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `proven_backends` | | backends this workflow is proven on. A step routed elsewhere is held |
 | `autopilot` | | the loop answers this workflow's checkpoints itself (see below) |
 | `mcp` | | the MCP servers this workflow's steps may reach, on top of the board's `WF_MCP_ALLOW` (see *`mcp`*) |
+| `mcp_except` | | the MCP servers kept away from this workflow's steps, every other one left as it is (see *`mcp_except`*) |
 | `reactive` | `false` | this workflow reacts to another task's work (a CI fix, a rebase); the dashboard shows its tasks inside the work they serve |
 | `intake` | | marks a lane that receives intake items, or an intake router |
 | `budget` | | token spend caps, `{task: N, chain: N}` (see *`budget`*) |
@@ -97,6 +98,7 @@ Validate after every edit: `wf workflow check -w .workflow` (or `wf workflow che
 | `external: true` | only a hook writes this state (a merge listener writing `merged`, say). Nothing in the workflow may transition into it, and a non-terminal external checkpoint needs `on_approve` / `on_reject` |
 | `arm_on_approve: true` | Approve also arms the task for the loop. Checkpoint with `on_approve` only |
 | `autopilot` | this checkpoint's own answer, over the workflow's: `false` opts it out, `true` opts it in (refused on an intake router's review and seed checkpoints). Checkpoint only |
+| `ask` | what a person is asked at this checkpoint, 1 to 40 characters (`Review and merge`). Checkpoint only. Needs you groups by it; with none it shows the state's name. The state's `description` is the sentence under it |
 | `scope_review: true` | this gate is a plan review, which an away mandate may answer on a chain its owner opted in. Checkpoint with `on_approve` only, never `external` or `arm_on_approve` |
 | `answered_by` | who may answer this checkpoint: `person`, or a list such as `[person:ana, app:desk-bot]` (see below). Checkpoint only |
 | `proof: passkey` | each answer also needs the person's passkey (see *`proof`*). Checkpoint with a people-only `answered_by`, `on_approve` and `on_reject` only |
@@ -113,7 +115,7 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | `trigger` | the state that fires this step. Without it, steps run in file order |
 | `backend` | `claude` (default), `codex`, `gemini`, `claude-local`. A typo fails the load |
 | `model` | pin a model for this step's CLI |
-| `backend_args` | extra argv tokens for the CLI |
+| `backend_args` | extra argv tokens for the CLI. The step's own effort goes here (`["--effort", "high"]`; codex `["-c", "model_reasoning_effort=\"high\""]`) and beats the board's `WF_MODEL_EFFORT` |
 | `description` | the step's objective, put into the prompt |
 | `on_fail` | `FAIL` (default), `RETRY`, or a step name |
 | `parallel_group` | steps sharing a group run at the same time |
@@ -134,9 +136,12 @@ A state that is both `terminal` and `checkpoint` is a sign-off: nothing runs, bu
 | `phase` | which stage-bar phase the step counts under |
 | `short` | `true`: the step runs in a quick slot (`WF_EXEC_QUICK_MAX_CONCURRENT`), beside long work; a run the loop put there ends before the first step that is not short and waits for a main slot. A parallel group counts only when every member is short. Default false; needs an engine that parses it (an older engine refuses the key) |
 | `mcp` | this step's own MCP servers, instead of the workflow's `mcp:` (see *`mcp`*) |
+| `mcp_except` | the MCP servers kept away from this step, instead of the workflow's `mcp_except:` (see *`mcp_except`*) |
 | `tool_policy` | `read-only`: no bypass flag, file-read tools only; refused on codex (and gemini until measured). A read-only step declares `transitions_to: []`, no rubric, and no `uses` but `for: hooks` entries |
 
-A hook entry is `{command, timeout_seconds?}`; an `on_init` entry may also carry `preflight: true`.
+A hook entry is `{command, timeout_seconds?, checkout_code?}`; an `on_init` entry may also carry `preflight: true`.
+
+`checkout_code: true` says the command is the checkout's own code (`npm test`, a build), on any kind of hook entry. While the board sets `WF_CHECKOUT_ENV_ALLOW` (a JSON list of environment names; `wf init` writes `[]` on a new board), that hook starts without any other secret-looking name, the ssh agent, the askpass programs, a git setting in the environment that holds an authorization header or a token and the board's GitHub App sign-in; with it unset the key changes nothing. Do not mark a hook that needs a token itself. Such a hook, and an AI step's script, gets `WF_CHECKOUT_ENV_DELTA` instead, a JSON object `{"unset": [names], "set": {name: value}}`: copy the environment, remove the `unset` names, apply `set`, remove the variable, and start the checkout's code with the result. It is absent while the setting is unset, so start the code as usual then. On a fleet worker both follow the board's list. An extension's script that starts such code says so once, with `runs_checkout_code: true` on its `hooks:` row in `plugin.yaml`, and `wf doctor`'s `checkout_code` row names every marked hook and the secret names its code would see. This cleans the environment only: the code can still read a login kept on disk. An older engine refuses the key.
 
 ### `transitions_to` — the guard against made-up states
 
@@ -176,7 +181,7 @@ When the engine starts an agent or hook process, values resolve in this order, l
 3. `<board>/.env`
 4. the host environment
 
-`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. An AI step does too, unless the board sets `WF_STEP_ENV=allowlist`: then it gets only the names its lane declares in `env:` or `requires.env`, plus the process basics, proxy settings, its AI sign-in and the engine's own `WF_*` settings. A step's `wf act` reads the board env file itself, so an action keeps the board's keys without a declaration; declare a key for what the agent's own commands need. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env, and an AI step gets the board's value for a name `env:` declares. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`.
+`env:` declares defaults and the set of names `requires.env` can check; the process inherits the rest of the host environment. An AI step does too, unless the board sets `WF_STEP_ENV=allowlist`: then it gets only the names its lane declares in `env:` or `requires.env`, plus the process basics, proxy settings, its AI sign-in and the engine's own `WF_*` settings. A step's `wf act` reads the board env file itself, so an action keeps the board's keys without a declaration; declare a key for what the agent's own commands need. `""` means "no default". Board settings from `settings.json` are laid over hook and poller env, and an AI step gets the board's value for a name `env:` declares. To force a value the host sets, unset it in the host or service env: `env:` cannot override it. On a board using a GitHub App identity, child processes get no `GH_TOKEN` / `GITHUB_TOKEN`, except a sandboxed step on a board that declares one in `WF_SANDBOX_CREDENTIALS`.
 
 ### Models
 
@@ -323,7 +328,7 @@ through which door:
 | `person` | any person on the board's users list (`wf user add`), answering on the dashboard with their own sign-in |
 | `person:<name>` | that person, answering on the dashboard with their own sign-in |
 | `app:<name>` | that paired app, through the Board API or MCP (`app:mcp-local` is `wf mcp serve`) |
-| `cli:<login>` | `wf approve` (or `wf task gate-action`) run as that login on the board's machine |
+| `cli:<login>` | `wf approve` (or `wf task gate-action`, or `wf intake route` at a router's reviews) run as that login on the board's machine |
 | `operator` | the board's shared token (`WF_DASHBOARD_TOKEN`), and a dashboard with nobody set up |
 
 ```yaml
@@ -579,9 +584,13 @@ The agent may write only the task's checkout, its artifacts folder and its own t
 - Ubuntu 24.04 and later also needs an AppArmor profile for `bubblewrap`. `wf doctor`'s `sandbox_ready` row starts the sandbox and prints the exact command when it cannot; until then each such step is refused with the same reason and fix.
 - The checkout must not contain the board folder, so give the task a worktree (see [recipes.md](recipes.md)).
 - The agent loads no user or project settings, so no skills beyond the CLI's own.
-- It moves its task by editing the `state:` line, and `wf task set` works on its own task. `wf task findings` and `wf act` cannot write the board from inside: have a post hook do those writes, with its action granted `for: hooks`.
+- It moves its task by editing the `state:` line, and `wf task set` works on its own task (while a credential is masked for the step, the write lands when the step ends: see below). `wf task findings` and `wf act` cannot write the board from inside: have a post hook do those writes, with its action granted `for: hooks`.
 - No git folder is writable, so `git commit`, `fetch`, `rebase` and `push` fail inside. The step records a commit with `wf task patch <id> -m "<message>" [-- <path>...]` and asks for its push with `wf task push <id>`; the engine makes both once the step ends, and its prompt tells the agent so. A step that ends well with changes it did not record fails.
-- `backend_args` may hold only `--effort`, `--fallback-model` and `--fork-session`; anything else refuses the step.
+- `backend_args` may hold only `--effort`, `--fallback-model`, `--fork-session` and a `--settings` with a tool guard in it; anything else refuses the step.
+- A tool guard is inline JSON with nothing but `PreToolUse` command hooks: `--settings`, `{"hooks": {"PreToolUse": [{"matcher": "mcp__design__.*", "hooks": [{"type": "command", "command": "...", "timeout": 30}]}]}}`. It can only refuse a call (exit 2 with the reason on stderr); an "allow" answer is ignored, and a guard that crashes or runs out of time refuses the call. It runs outside the sandbox, in `/` and not in the checkout, so write the rule inline or name a file of the board's `hooks/` folder by its full path; a command that names a path in the checkout refuses the step. On a fleet worker write it inline: the board's `hooks/` folder is not at that path there.
+- Claude Code's built-in Artifact tool (`CLAUDE_CODE_ARTIFACT: "1"` in the step's `env`) works in a sandboxed step only to `read` and `list`, and only when the step's tool guard has a `matcher` that covers `Artifact`. The engine refuses every other action itself; with no such guard the step is not offered the tool. A step that is `tool_policy: read-only` too never has it.
+- A board can keep a credential out of the step's shell: `wf settings set WF_SANDBOX_CREDENTIALS '{"SERVICE_TOKEN": ["api.example.com"]}'` names an env variable and its hosts. The shell holds a placeholder and the real value goes only to those hosts, over HTTPS (`curl`, `python3`, `uv`; `git` cannot sign in with one). It does not stop read-back: the value goes into request bodies too, so a declared host that sends back or stores what it is sent (GitHub does both) hands it to the step. While one is masked, the step's `wf task set` is recorded and the engine writes it to the task when the step ends, before the post hooks and gates; a step that reads the field back before then does not see it. Claude Code 2.1.353 or newer on Linux only, on the board and on its fleet workers: with one declared, any other sandboxed step is refused before it starts; a worker that cannot hide it is not given the task. A worker hides what its own environment holds under those names. Each host is a full name that the board's allowed list holds too. On a board with a GitHub App whose repositories all belong to the App's owner, declaring `GH_TOKEN` for `api.github.com` and `github.com` gives the step's `gh` the App's token this way (with several owners it stays the operator's own, masked; `GITHUB_TOKEN` alone is refused on a fleet worker): it works for at least the step's first 50 minutes, then `gh` answers HTTP 401, and `git` in the step reads public repositories only.
+- A board can start such a step with no GitHub sign-in: `wf settings set WF_SANDBOX_GITHUB none`. In the step `gh` then has no login and `git` reads public repositories only; the engine's push after the step and its post hooks still sign in. So have a post hook read or write GitHub for a step on such a board. A board with a GitHub App can set `read` instead: `gh` and `git` over HTTPS then read with a token GitHub refuses every write (`gh pr create`, `gh pr comment`), so only the writes go to a post hook; `gh` needs `api.github.com` in `WF_SANDBOX_ALLOWED_DOMAINS`. At either value a read-only step is not affected, and a step on a fleet worker starts the same way: no push key, and under `read` a token the board mints for that job.
 - Not on a step without an agent.
 - A step that leaves the key out follows the board: `WF_SANDBOX=workspace` sandboxes it, `off` (the default) does not. Declare `sandbox: off` on a step that cannot work inside, so a board's default never breaks it. A `tool_policy: read-only` step does not follow the default.
 - With `tool_policy: read-only` the step gets both: file-read tools only, and it cannot read credentials or the board's secret files, not even in the folders it is given. The sandbox itself covers shell commands only, and such a step has no shell. Its checkout may contain the board folder. Both keys together need an engine that accepts them (an older one refuses the pair).
@@ -606,6 +615,25 @@ It narrows the board's `WF_MCP_ALLOW` (every server while that is unset) and nev
 - A `sandbox: workspace` step gets no MCP server at all while the board sets no `WF_MCP_ALLOW`, whatever this list says.
 - Enforced on `claude` and `gemini`; codex has no flag for it, so a codex step reaches every server its CLI loads. `wf doctor`'s `mcp_allow` rows show what each workflow gets and warn on those codex steps.
 - It needs an engine that parses it: an older engine refuses the key and the workflow does not load. Floor the plugin release on the engine that ships it.
+
+### `mcp_except`: keep one MCP server away
+
+```yaml
+name: qa
+mcp_except: [device]         # every other server stays as it is
+steps:
+  - name: film
+    mcp_except: []           # this step may use it
+```
+
+Use it when one lane or step must not start one server and the rest should stay as they are; an `mcp:` list would have to name every other server. A step's own list is used instead of the workflow's, and `[]` keeps nothing away.
+
+- It wins over the board's `WF_MCP_ALLOW`, over an `mcp:` and over a server the workflow requires. A required server is still checked, and still holds the task while it is not ready.
+- Write the server's full name as the agent CLI lists it (`plugin:p:s` for a plugin's server). The match is exact, and a name nothing defines changes nothing.
+- Works on `claude` and `codex`. Gemini has no way to leave one server out, so the step still starts it, with a warning, unless an `mcp:` list or `WF_MCP_ALLOW` confines the step.
+- A step is refused before it starts when its server could not be kept away: a claude step whose own `--settings` cannot be read, or a codex server with a `.` in its name.
+- `wf workflow check` warns (`WARN_MCP_KEPT_AWAY`) where one place both names a server in `mcp:` and keeps it away.
+- It needs an engine that parses it, as `mcp:` does.
 
 ### What is not a wait
 
@@ -661,7 +689,7 @@ if not os.path.exists(path):
 sys.exit(0)
 ```
 
-**Context keys.** Every hook on a task gets `schema`, `event`, `step_name`, `agent`, `backend`, `task_id`, `task_file`, `task_state`, `workspace_dir` and `repo_dir`, and, only when there is one, `worktree_path`, `repos_touched`, `bundle_dir` (the installed bundle the run uses) and, on a board with fleet workers, `place` and `worktree_place` (where the hook runs and where the worktree is): read those with `.get`. A step's pre and post hooks add `step_cwd` and `declared_backend` (an `on_init` hook has no `step_cwd`). A post hook adds `success`, the token and cost fields, `task_state_before`, `task_blocked_by_before` and `agent_output`, the agent's final answer. `on_state_change`, `on_checkpoint`, `on_terminal` and `on_unblock` hooks get `task_state_before` too, and `on_init` gets `run_resumed: true` when the run continues an earlier one. **Env vars:** `WF_REPO_DIR`, `WF_WORKSPACE_DIR`, `WF_STEP_CWD` and `WF_WORKTREE_PATH` (when the matching key is there), and the workflow's `env:`.
+**Context keys.** Every hook on a task gets `schema`, `event`, `step_name`, `agent`, `backend`, `task_id`, `task_file`, `task_state`, `workspace_dir` and `repo_dir`, and, only when there is one, `worktree_path`, `repos_touched`, `bundle_dir` (the installed bundle the run uses) and, on a board with fleet workers, `place` and `worktree_place` (where the hook runs and where the worktree is): read those with `.get`. A step's pre and post hooks add `step_cwd` and `declared_backend` (an `on_init` hook has no `step_cwd`). A post hook adds `success`, the token and cost fields, `task_state_before`, `task_blocked_by_before` and `agent_output`, the agent's final answer, and `hook_evidence_key`: the `context` key where the hook may keep what it proved for its own later run, one entry per check. No AI step can write there. An older engine does not send it: then keep nothing. `on_state_change`, `on_checkpoint`, `on_terminal` and `on_unblock` hooks get `task_state_before` too, and `on_init` gets `run_resumed: true` when the run continues an earlier one. **Env vars:** `WF_REPO_DIR`, `WF_WORKSPACE_DIR`, `WF_STEP_CWD` and `WF_WORKTREE_PATH` (when the matching key is there), and the workflow's `env:`.
 
 | Exit | Meaning |
 |---|---|

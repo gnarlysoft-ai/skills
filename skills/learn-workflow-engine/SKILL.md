@@ -59,13 +59,18 @@ The engine is not only for code. Anything you can describe as states, steps and 
 | `.env` | the board's secrets and env values | `wf secret set` |
 | `paused-integrations.json` | pauses: per poller, and the board-wide dispatch pause | `wf pause`, the dashboard, the engine (a usage cap) |
 | `.dispatch-breaker.json` | the loop's own hold when the AI backend keeps failing | `wf loop` |
+| `.memory-floor.json` | there only while new work waits for memory: held since, enough since, last look | the engine |
 | `.locks/` | exec sentinels and locks | the engine |
 
 **Every agent step needs a prompt template.** The engine reads `<board>/prompts/<agent>.md` (`--prompts <dir>` names another directory). A missing template fails the step when it is dispatched, not when the workflow loads.
 
-**A new board's AI steps reach only the MCP servers the board requires** (`wf init` writes `WF_MCP_ALLOW=[]`). Add one with `wf settings set WF_MCP_ALLOW '["<server>"]' -w .workflow`; a workflow or a step keeps it to fewer with `mcp: [<server>]`, and under an `mcp:` only its own workflow's required servers are added. Claude Code and Gemini CLI enforce the list; Codex has no allowlist flag, so it does not, and `wf doctor` warns.
+**A new board's AI steps reach only the MCP servers the board requires** (`wf init` writes `WF_MCP_ALLOW=[]`). Add one with `wf settings set WF_MCP_ALLOW '["<server>"]' -w .workflow`; a workflow or a step keeps it to fewer with `mcp: [<server>]`, and under an `mcp:` only its own workflow's required servers are added. `mcp_except: [<server>]` in either keeps that one server away and leaves the rest (Claude Code and Codex; Gemini CLI only under a list). Claude Code and Gemini CLI enforce the list; Codex has no allowlist flag, so it does not, and `wf doctor` warns.
 
 **A new board's AI steps also load only the board's own skills, agents and settings** (`wf init` writes `WF_STEP_SKILLS=isolated`), so the user's own skills do not reach a step. `wf settings set WF_STEP_SKILLS inherit -w .workflow` lets them in; Codex and Gemini steps have no measured isolated start and are refused until it is `inherit`.
+
+**A new board's Opus runs start at the `xhigh` effort** (`wf init` writes `WF_MODEL_EFFORT={"opus": "xhigh"}`, one level per model family). `wf settings set WF_MODEL_EFFORT '{"opus": "high", "codex": "medium"}' -w .workflow` changes the levels for every AI run of the board; a family it does not name keeps its CLI's own, a step's own `--effort` in `backend_args` wins, and Gemini CLI has no effort option.
+
+**On a new board, a hook that runs the project's own code gets no secret** (`wf init` writes `WF_CHECKOUT_ENV_ALLOW=[]`). It covers a hook entry marked `checkout_code: true` (`npm test`, say); any other hook keeps its environment and gets `WF_CHECKOUT_ENV_DELTA`, which says how to start such code the same way. `wf settings set WF_CHECKOUT_ENV_ALLOW '["STRIPE_TEST_KEY"]' -w .workflow` lets a named one through. `wf doctor`'s `checkout_code` row names those hooks and the secret names their code would see. It cleans the environment only: the code can still read a login kept on disk. On Linux, a board that sets that key also has `wf` processes, pollers and hooks that are Python scripts hide their own environment from that code (restart a running loop and dashboard after setting it); a program a hook starts (`git`, `gh`) does not, and nothing does on macOS. Only a sandbox closes the rest.
 
 ---
 
@@ -94,12 +99,17 @@ wf task findings <id> --file findings.json --summary "<one line>" -w .workflow
 wf task set-backend <id> <step> codex -w .workflow  # one step of one task on another backend
 wf task hold <id> --kind <slug> --reason "<why>" --release "<what clears it>" -w .workflow  # Approve refuses while it stands; --force records it and the hold stays
 wf task release <id> -w .workflow
+wf task wait <id> --reason "<a check or a date>" --until 2d -w .workflow   # at a gate: Waiting, not Needs you; --clear ends it
+wf task pause <id> --reason "<why>" -w .workflow    # nothing runs or answers this one task until `wf task resume <id>`
 wf task backlog <id> -w .workflow                   # park it out of the working views; --undo brings it back
 wf task verify <id> --stage <workflow> --reason "<how>" -w .workflow
+wf task mark-released <id> <id> --version <V> -w .workflow   # tell the products that sent finished tasks which version has them
 
 # Checkpoints
 wf approve -w .workflow                             # list the tasks waiting at a checkpoint
 wf approve <id> --note "<why>" -w .workflow         # --reject sends it to on_reject
+wf intake route <id> <workflow> -w .workflow        # answer an intake router's route-review; `wf workflow catalog --intake` lists the workflows
+wf intake route <id> --reconcile continue_anyway -w .workflow  # answer its reconciliation-review; confirm_no_work closes the task
 
 # Running work
 wf exec --task <id> -w .workflow                    # run one task now (no arming needed)
@@ -140,7 +150,13 @@ wf eval --model board --model <backend>:<model> --json -w .workflow   # compare 
 
 **`wf exec` runs until the next checkpoint, wait or terminal state**, not necessarily to the end. It exits **2** with a `STALLED:` banner when the task is waiting, which is "not run, not a failure, try again later".
 
-**`wf queue` sets the order queued tasks run in.** `wf queue move <id> --first` (or `--to N`, `--before <id>`, `--after <id>`, `--last`) puts an armed task in the board's queue order (`--add <id>`, repeated, first appends each named task not listed yet, in the same write); `wf queue list --json` shows the order with each task's status and wait; `wf queue remove <id>` and `wf queue clear` take tasks out. Listed tasks run before the board's own order, behind any task that is stalled or waiting on a dependency, and they pass the weekly budget line. `wf task start` and the dashboard's Put first put a task at the top and mark it `context.focus`, which its children carry (`wf queue` itself never touches `focus`). The order is a board file, so reordering is safe while a step runs; a finished, cancelled or unarmed task leaves it on its own. `wf queues` is another command: named queues, each with agent slots of its own. Every board has one built in, `follow-ups`: a task created with `wf task create --follow-up` (or marked as a follow-up by the engine's seeders) runs there, `WF_EXEC_FOLLOWUP_MAX_CONCURRENT` at a time (default 1; 0 turns it off), and never takes a main slot.
+**A task that stands still: wait, hold or pause?** Needs you is for what a person must decide, so say why a task stops:
+
+- `wf task wait` when it is at a checkpoint or a sign-off and what comes next is a check, a date or a merge, not an answer. It stands under Waiting with your reason, and a person can still answer it. It asks a person again on the `--until` date (7 days with none, 90 at most), when the task moves, or when something really needs a person. An AI step says it for its own task, after it has moved the task to the checkpoint; a sandboxed one says it through a hook.
+- `wf task hold` when a person must decide something first. It stays under Needs you, and Approve is refused until it is released.
+- `wf task pause` when nothing may touch the task for now. No step runs and no automation answers it until `wf task resume`. An AI step may not say it. `wf pause` stops the whole board.
+
+**`wf queue` sets the order queued tasks run in.** `wf queue move <id> --first` (or `--to N`, `--before <id>`, `--after <id>`, `--last`) puts an armed task in the board's queue order (`--add <id>`, repeated, first appends each named task not listed yet, in the same write); `wf queue list --json` shows the order with each task's status and wait; `wf queue remove <id>` and `wf queue clear` take tasks out. Listed tasks run before the board's own order, behind any task that is stalled or waiting on a dependency, and they pass the weekly budget line. `wf task start` and the dashboard's Put first put a task at the top and mark it `context.focus`, which its children carry (`wf queue` itself never touches `focus`). The order is a board file, so reordering is safe while a step runs; a finished, cancelled or unarmed task leaves it on its own. `wf queues` is another command: named queues, each with agent slots of its own. Every board has one built in, `follow-ups`: a task created with `wf task create --follow-up` (or marked as a follow-up by the engine's seeders) runs there, `WF_EXEC_FOLLOWUP_MAX_CONCURRENT` at a time (default 1; 0 turns it off), and never takes a main slot. `wf settings set WF_EXEC_FOLLOWUP_LEND true` (off by default) lets a main task use one of those slots while no follow-up waits; a waiting follow-up then gets the next slot that frees, whichever it is, and nothing running is stopped.
 
 **Before switching a lane's model** (`WF_MODEL_OVERRIDES`), measure it. `wf agent probe` only proves the CLI answers. Set a golden set of the lane's finished tasks (`wf settings set WF_EVAL_GOLDEN_SET '{"<lane>": ["<task id>"]}' -w .workflow`), then run `wf eval --model board --model <candidate> --json -w .workflow`. It replays each task on a throwaway board once per model and reports, per run and per model, good ends, tries, review findings, tokens and time. Each replay is a full agent run, so `wf eval --dry-run` first shows what it would spend. The last report is saved to `.workflow/evals/last.json`.
 
@@ -169,7 +185,7 @@ wf dashboard -w .workflow                # http://127.0.0.1:8787; --port to chan
 
 - One board per dashboard process (`-w` is required).
 - **"Dashboard not built"?** A release wheel ships the built UI and cannot rebuild it, so install a release wheel. An editable checkout builds it on first launch (needs Node.js and npm).
-- **Access.** It binds to loopback by default. A non-loopback `--host` refuses to start without `WF_DASHBOARD_TOKEN`; requests then send it as `Authorization: Bearer <token>`. `WF_DASHBOARD_READONLY` refuses every write. `wf user add <name> --role viewer|approver -w .workflow` gives a person their own key (printed once); once anyone is added, every request needs a key, loopback included. `--login <tailscale-login>` instead lists a person who signs in through Tailscale Serve (on a dashboard started with `WF_DASHBOARD_PROXY_IDENTITY=tailscale`); it counts only on connections owned by Tailscale's OS user (`WF_DASHBOARD_PROXY_PEER_USER`, default root), never for a request from the board's own machine, and the setting stays off, saying why, where the dashboard cannot tell who owns a connection; it does not keep out root, programs running as Tailscale's user, a raw TCP forward (`tailscale serve --tcp`) pointed at the port, anyone Tailscale SSH lets in while its port forwarding is on, or, in userspace mode, any tailnet device that can reach the port; it prints no key, and login-only entries leave loopback as it was. For TLS, put a proxy in front.
+- **Access.** It binds to loopback by default. A non-loopback `--host` refuses to start without `WF_DASHBOARD_TOKEN`; requests then send it as `Authorization: Bearer <token>`. `WF_DASHBOARD_READONLY` refuses every write. `wf user add <name> --role viewer|approver -w .workflow` gives a person their own key (printed once), typed in a browser at the board's `/sign-in-key`; once anyone is added, every request needs a key, loopback included. `wf device invite <name>` prints a one-time code and a link that sign that person's phone or computer in for 90 days with no key typed (on the board's HTTPS address). `--login <tailscale-login>` instead lists a person who signs in through Tailscale Serve (on a dashboard started with `WF_DASHBOARD_PROXY_IDENTITY=tailscale`); it counts only on that dashboard's local socket, which Serve points at (`tailscale serve --bg --https=443 unix:<path>`, Tailscale 1.94 or newer; `wf doctor` names the command), on a connection Tailscale itself opened, never on the port and never for a request from the board's own machine, so it needs no rule in the Tailscale admin page; it stays off, saying why, anywhere but Linux (and on QNAP) and while Tailscale runs as the dashboard's own account; once the dashboard has seen another account able to write through Tailscale it stays off until a restart; it does not keep out root; it prints no key, and login-only entries leave loopback as it was. For TLS, put a proxy in front.
 - **It shows** tasks grouped as active, queued, review, sign-off, blocked, done, unverified, failed, rejected and undeclared; for each task its run log, live step transcripts, artifact panels, memo and decision questions, and rubric status (status, value, message per criterion).
 - **It can** approve and reject checkpoints, run a task (which starts `wf exec`), arm and pause tasks, pause the board, and change board settings.
 - Step transcripts have credentials redacted when they are written.
@@ -244,7 +260,7 @@ Build a form component for adding todos.
 
 The engine builds each agent step's prompt in this order:
 
-1. The header: task file path, id, title, state and working directory.
+1. The header: task file path, id, title, state and working directory. For a task an app sent, a line saying so stands in for the title.
 2. `## Repos Touched` and `## Attachments`, when the task has them, and `## Brief Freshness` when the task is over a day old and the code has moved since.
 3. `## Human Feedback` (`context.checkpoint_feedback`) and `## Operator Feedback` (memo rulings), when set.
 4. `## Feedback From Previous Attempt`, on a retry.
@@ -324,7 +340,7 @@ my-plugin/
 - When the new version drops a state some task sits in, it names those tasks; `--strict` makes that a non-zero exit.
 - Prove it afterwards: `wf plugin status --repo <repo>` (exit 1 when something is stale), `wf assemble --installed <repo>` (checks installed files against their recorded hashes), `wf workflow check -w .workflow`.
 
-**The manifest** is a versioned contract described field by field in [plugin-manifest.md](plugin-manifest.md) (also `wf integration schema --markdown`). `wf integration lint <dir>` checks an extension's manifest and pollers. It requires at least one integration, action, hook, account provider (`ai_accounts:`) or capacity provider (`capacity:`) in the manifest, so for a plugin that only ships workflows, `wf assemble` is the check.
+**The manifest** is a versioned contract described field by field in [plugin-manifest.md](plugin-manifest.md) (also `wf integration schema --markdown`). `wf integration lint <dir>` checks an extension's manifest and pollers. It requires at least one integration, action, hook, account provider (`ai_accounts:`), capacity provider (`capacity:`) or vault (`vault:`) in the manifest, so for a plugin that only ships workflows, `wf assemble` is the check.
 
 ### Extensions
 
@@ -358,7 +374,7 @@ my-plugin/
 
 Check in this order. Start with `wf task show <id> -w .workflow`, `wf doctor -w .workflow`, and the loop's card `integrations/loop.json`: its `skipped` and `declined` lists name each task the loop passed over and why.
 
-1. **At a checkpoint?** `wf approve -w .workflow` lists those. Answer with `wf approve <id>`.
+1. **At a checkpoint?** `wf approve -w .workflow` lists those. Answer with `wf approve <id>`. At an intake router's `route-review`, answer with `wf intake route <id> <workflow>`, and at its `reconciliation-review` with `wf intake route <id> --reconcile continue_anyway` (or `confirm_no_work`): `wf approve` is refused at both. Never write the route into the task file by hand.
 2. **Armed?** `wf loop` runs armed tasks only: is `context.autonomous` set? Arm with `wf task start <id>` or `wf cycle arm <cycle-id>`.
 3. **Halted?** `context.paused`, `cancelled`, `backlog` or `workflow_failed` on the task.
 4. **Board paused?** `paused-integrations.json` lists the dispatch pause under one of `loop`, `loop-kill-switch`, `loop-usage-limit` or `autonomous-drain`. `wf resume -w .workflow` lifts them. A maintenance window shows in `wf maintenance status`.
@@ -368,7 +384,7 @@ Check in this order. Start with `wf task show <id> -w .workflow`, `wf doctor -w 
 8. **No step applies at its state?** Every step there has a falsy `condition` (or a `context.skip_steps` entry). After one dispatch prints `No step ran`, the loop skips it as `no-step-applies`; `wf doctor`'s `no_step_applies` row names the task, the step and the key. Write the key (`wf task set <id> context.<key> true --json`) to let the step run, or move the task with `wf task transition <id> <state>`.
 9. **State not in its workflow?** The loop skips it as `undeclared-state`, and `wf plugin status` counts tasks left in states a plugin update removed. Fix with `wf task transition <id> <declared-state> --reason "<why>"`.
 10. **Setup failing?** An `on_init` failure fails the task (`context.workflow_failed_reason`) and the loop holds all dispatch for 20 cycles.
-11. **No room?** `declined` names the cause: `WF_EXEC_MAX_CONCURRENT` slots full (or its own queue's: a named one's, or `WF_EXEC_FOLLOWUP_MAX_CONCURRENT` for a follow-up), a disk or memory floor, the task or branch already running, a maintenance window. `skipped` says `branch-held` (another run has the branch), `budget-throttle` (the weekly AI budget is at `WF_BUDGET_THROTTLE_PCT`) or `queue-paused` (`wf queues resume <name> -w .workflow`). Also check `wf harness status --task <id>` (a required MCP server, skill or plugin is not ready), a step held as `not-proven` (its backend is outside `proven_backends`), and `wf agent check --wait` (a CLI needs signing in).
+11. **No room?** `declined` names the cause: `WF_EXEC_MAX_CONCURRENT` slots full (or its own queue's: a named one's, or `WF_EXEC_FOLLOWUP_MAX_CONCURRENT` for a follow-up), a disk or memory floor, the task or branch already running, a maintenance window. Under the memory floor (`WF_EXEC_MEM_FLOOR_MB`) new work waits until twice the floor has been available for 5 minutes, so it can still wait when memory looks free again; `wf doctor`'s `memory_floor` row says from when it goes on, and a lower number (`wf settings set`, 0 = off) is the other way out. `skipped` says `branch-held` (another run has the branch), `budget-throttle` (the weekly AI budget is at `WF_BUDGET_THROTTLE_PCT`) or `queue-paused` (`wf queues resume <name> -w .workflow`). Also check `wf harness status --task <id>` (a required MCP server, skill or plugin is not ready), a step held as `not-proven` (its backend is outside `proven_backends`), and `wf agent check --wait` (a CLI needs signing in).
 
 **Prove the fix by the outcome, not the mechanism:** the task's history gains an entry, or its `updated_at` moves (`wf task show <id>`). A running loop with no errors is not evidence that work is moving.
 
