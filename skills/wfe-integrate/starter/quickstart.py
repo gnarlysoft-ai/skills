@@ -6,6 +6,7 @@ Python standard library only (3.10+). Copy this file; each command is one short 
     quickstart.py pair http://127.0.0.1:8787 <code>      # swap a pairing code for a key
     quickstart.py docs http://127.0.0.1:8787             # the board's own contract and OpenAPI, no key
     quickstart.py create "a test task" --key-file F      # one task, to prove the key works
+    quickstart.py report --text T --page P --app-version V --reporter R   # what a person reported in your product
     quickstart.py needs-you                              # what waits for a person
     quickstart.py receive --port 9000 --secret-file s    # signed webhooks, verified
     quickstart.py stream --state-file last-id            # follow events, resume after a drop
@@ -13,11 +14,13 @@ Python standard library only (3.10+). Copy this file; each command is one short 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import hmac
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -39,6 +42,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 MAX_BODY = 1024 * 1024  # a delivery is one thin event; refuse to read more than 1 MiB
+MAX_SCREENSHOT = 10 * 1024 * 1024  # the largest picture a board takes
 
 
 # --- webhooks -------------------------------------------------------------
@@ -245,8 +249,33 @@ def docs(board: str | None, key_file: str | None, out: str) -> int:
     return 0
 
 
+class BoardRefused(Exception):
+    """The board said no. The text is its code and message."""
+
+
+def send_task(payload: dict, key_file: str) -> dict:
+    """POST one task; raises BoardRefused when the board refuses it."""
+    try:
+        with call(key_file, "/api/v1/tasks", payload=payload) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as exc:
+        try:
+            err = json.loads(exc.read(4096))["error"]
+            text = f"{err['code']}: {err['message']}"
+        except (ValueError, KeyError, TypeError):
+            text = error_text(exc)
+        raise BoardRefused(text) from None
+    except (urllib.error.URLError, ConnectionError) as exc:
+        # a refusal the board sends before it reads a large body arrives as a broken connection
+        if "screenshot" in payload and isinstance(getattr(exc, "reason", exc), (BrokenPipeError, ConnectionResetError)):
+            raise BoardRefused("the board closed the connection while the screenshot was being sent; "
+                               "send the report without the screenshot to see why") from None
+        raise
+
+
 def create(title: str, body: str | None, labels: list[str], key_file: str, as_json: bool,
-           lane: str | None = None) -> None:
+           lane: str | None = None, requested_by: str | None = None,
+           source_url: str | None = None) -> None:
     payload: dict = {"title": title}
     if body is not None:
         payload["body"] = body
@@ -254,20 +283,47 @@ def create(title: str, body: str | None, labels: list[str], key_file: str, as_js
         payload["labels"] = labels
     if lane is not None:
         payload["lane"] = lane
-    try:
-        with call(key_file, "/api/v1/tasks", payload=payload) as resp:
-            got = json.load(resp)
-    except urllib.error.HTTPError as exc:
-        try:
-            err = json.loads(exc.read(4096))["error"]
-            sys.exit(f"{err['code']}: {err['message']}")
-        except (ValueError, KeyError, TypeError):
-            sys.exit(error_text(exc))
+    if requested_by is not None:
+        payload["requested_by"] = requested_by
+    if source_url is not None:
+        payload["source_url"] = source_url
+    got = send_task(payload, key_file)
     if as_json:
         print(json.dumps(got, indent=2))
     else:
-        print(f"created {got['id']} at {got['state']} in {got['workflow']}; "
+        print(f"{'already sent:' if got.get('existing') else 'created'} {got['id']} at {got['state']} in {got['workflow']}; "
               f"waits for a person: {'yes' if got['waits_for_person'] else 'no'}")
+
+
+def report_payload(text: str, page: str, app_version: str, reporter: str, kind: str | None = None,
+                   source_url: str | None = None, screenshot: str | None = None) -> dict:
+    """What a person reported in your product, in the one shape the contract gives ("A product's report")."""
+    text = text.strip()
+    if not text:
+        raise ValueError("the report's text is empty")
+    page = re.split("[?#]", page)[0]  # what follows can hold a token or a person's data
+    payload: dict = {
+        "title": text.splitlines()[0][:200], "requested_by": reporter,
+        "body": f"{text}\n\nPage: {' '.join(page.split())}\nApp version: {' '.join(app_version.split())}"}
+    if kind is not None:
+        payload["labels"] = [{"bug": "bug", "request": "feature"}[kind]]
+    if source_url is not None:
+        payload["source_url"] = source_url
+    if screenshot is not None:
+        with open(screenshot, "rb") as f:
+            data = f.read(MAX_SCREENSHOT + 1)
+        if len(data) > MAX_SCREENSHOT:
+            raise ValueError(f"{screenshot} is over 10 MiB, the most a board takes")
+        payload["screenshot"] = {"name": Path(screenshot).name, "data": base64.b64encode(data).decode()}
+    return payload
+
+
+def report(payload: dict, key_file: str) -> str:
+    """Send a report; returns the task's id. Keep it: `task.released` names it when the work ships."""
+    got = send_task(payload, key_file)
+    if got.get("ignored"):
+        print(f"this board is too old to keep: {', '.join(got['ignored'])}", file=sys.stderr)
+    return got["id"]
 
 
 def needs_you(key_file: str, as_json: bool = False, file=None) -> None:
@@ -344,8 +400,19 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--body")
     a.add_argument("--label", action="append", default=[])
     a.add_argument("--lane", help="the workflow to start in; a board with no intake router and several lanes needs it")
+    a.add_argument("--requested-by", help="who asked: a name or an e-mail, shown on the board")
+    a.add_argument("--source-url", help="the ticket's https address; sent again, it gives the first task back")
     a.add_argument("--key-file", default="board-key.json")
     a.add_argument("--json", action="store_true")
+    a = sub.add_parser("report", help="send what a person reported in your product; prints the task's id")
+    a.add_argument("--text", required=True, help="what they wrote; its first line is the task's title")
+    a.add_argument("--page", required=True, help="where they were; what follows ? or # is dropped")
+    a.add_argument("--app-version", required=True)
+    a.add_argument("--reporter", required=True, help="who reported it: a name, an e-mail or your own id for them")
+    a.add_argument("--kind", choices=["bug", "request"])
+    a.add_argument("--source-url", help="the ticket's https address in your product; sent again, it makes no second task")
+    a.add_argument("--screenshot", help="one PNG, JPEG, GIF or WebP file, at most 10 MiB")
+    a.add_argument("--key-file", default="board-key.json")
     a = sub.add_parser("needs-you", help="list what waits for a person")
     a.add_argument("--key-file", default="board-key.json")
     a.add_argument("--json", action="store_true")
@@ -374,7 +441,11 @@ def main(argv: list[str] | None = None) -> None:
             if code:
                 sys.exit(code)
         elif args.cmd == "create":
-            create(args.title, args.body, args.label, args.key_file, args.json, args.lane)
+            create(args.title, args.body, args.label, args.key_file, args.json, args.lane,
+                   args.requested_by, args.source_url)
+        elif args.cmd == "report":
+            print(report(report_payload(args.text, args.page, args.app_version, args.reporter, args.kind,
+                                        args.source_url, args.screenshot), args.key_file))
         elif args.cmd == "needs-you":
             needs_you(args.key_file, args.json)
         elif args.cmd == "receive":
@@ -384,6 +455,8 @@ def main(argv: list[str] | None = None) -> None:
             server.serve_forever()
         else:
             stream(args.key_file, args.after, args.state_file, args.types, args.out)
+    except BoardRefused as exc:
+        sys.exit(str(exc))
     except urllib.error.HTTPError as exc:
         sys.exit(error_text(exc))
     except (urllib.error.URLError, OSError) as exc:
